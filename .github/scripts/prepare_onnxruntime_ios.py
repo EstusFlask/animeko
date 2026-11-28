@@ -1,4 +1,4 @@
-"""Prepare the complete iOS spec repository with pinned ONNX Runtime and Sentry metadata."""
+"""Prepare the iOS spec repository with pinned ONNX Runtime, Sentry and MobileVLCKit metadata."""
 
 import argparse
 import base64
@@ -28,6 +28,7 @@ SOURCE_REPOSITORY = "https://github.com/ROCm/onnxruntime.git"
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 PODSPEC_DIRECTORY = REPOSITORY_ROOT / "app/ios/podspecs"
 SENTRY_VERSION = "8.49.2"
+MOBILE_VLC_VERSION = "3.7.5"
 # CocoaPods/Specs blob 056b47ca46d6eb2422ce7d593e7dc06a74bd74a2, normalized to LF.
 SENTRY_PODSPEC_SHA256 = "3dc2aaf5b7d9249a1930dc0ba3034eac9fb79add744c082b7123994d0a4828c0"
 
@@ -167,6 +168,12 @@ def prepare_specs(package, source, output, podspec_directory=PODSPEC_DIRECTORY):
     sentry_path = spec_repo / "Specs/Sentry" / SENTRY_VERSION / "Sentry.podspec.json"
     sentry_path.parent.mkdir(parents=True, exist_ok=True)
     sentry_path.write_text(sentry_spec, encoding="utf-8")
+    vlc = json.loads((podspec_directory / "MobileVLCKit.podspec.json").read_text(encoding="utf-8"))
+    if vlc["name"] != "MobileVLCKit" or vlc["version"] != MOBILE_VLC_VERSION:
+        raise ValueError("MobileVLCKit podspec version mismatch")
+    vlc_path = spec_repo / "Specs/MobileVLCKit" / MOBILE_VLC_VERSION / "MobileVLCKit.podspec.json"
+    vlc_path.parent.mkdir(parents=True, exist_ok=True)
+    vlc_path.write_text(json.dumps(vlc, indent=2) + "\n", encoding="utf-8")
     if not (spec_repo / ".git").exists():
         git(spec_repo, "init", "--quiet")
     git(spec_repo, "add", "--", "Specs")

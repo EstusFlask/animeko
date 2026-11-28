@@ -76,7 +76,10 @@ class PrepareOnnxruntimeIosTests(unittest.TestCase):
         repo = module.prepare_specs(self.package, self.source, self.root / "prepared")
         clone = self.root / "clone"
         subprocess.run(["git", "clone", "--quiet", repo.as_uri(), str(clone)], check=True)
-        self.assertEqual({"onnxruntime-c", "onnxruntime-objc", "Sentry"}, {p.name for p in (clone / "Specs").iterdir()})
+        self.assertEqual({"onnxruntime-c", "onnxruntime-objc", "Sentry", "MobileVLCKit"}, {p.name for p in (clone / "Specs").iterdir()})
+        vlc = json.loads((clone / "Specs/MobileVLCKit" / module.MOBILE_VLC_VERSION / "MobileVLCKit.podspec.json").read_text())
+        self.assertEqual("3.7.5", vlc["version"])
+        self.assertEqual("a76f7a6cfcde4209b56f943e6e18400659d8a7a93ff482f8b1d059468d11e6be", vlc["source"]["sha256"])
         sentry = json.loads((clone / "Specs/Sentry" / module.SENTRY_VERSION / "Sentry.podspec.json").read_text())
         self.assertEqual(module.SENTRY_VERSION, sentry["version"])
         self.assertEqual(module.SENTRY_VERSION, sentry["source"]["tag"])

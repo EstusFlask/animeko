@@ -25,7 +25,10 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents
 import me.him188.ani.app.data.models.preference.SubtitleTextConversion
 import me.him188.ani.app.platform.SwiftBridge
+import me.him188.ani.app.platform.ISwiftVlcPlayer
 import me.him188.ani.app.videoplayer.player.AniAVKitMediampPlayer
+import me.him188.ani.app.videoplayer.player.AniVlcMediampPlayer
+import me.him188.ani.app.videoplayer.player.AniIosMediampPlayer
 import me.him188.ani.app.videoplayer.subtitle.LocalSubtitleAppearance
 import me.him188.ani.app.videoplayer.subtitle.LocalSubtitleDelayMillis
 import me.him188.ani.app.videoplayer.subtitle.LocalSubtitleSafeArea
@@ -50,6 +53,19 @@ actual fun VideoPlayer(
     player: MediampPlayer,
     modifier: Modifier
 ) {
+    if (player is AniIosMediampPlayer) {
+        val active by player.currentPlayer.collectAsState()
+        VideoPlayer(active, modifier)
+        return
+    }
+    if (player is AniVlcMediampPlayer) {
+        val native = player.impl as ISwiftVlcPlayer
+        val subtitleDelay = LocalSubtitleDelayMillis.current
+        val selectedSubtitle by player.subtitleTracks!!.selected.collectAsState()
+        LaunchedEffect(native, subtitleDelay, selectedSubtitle) { native.setSubtitleDelay(subtitleDelay) }
+        UIKitView(factory = { native.view }, modifier = modifier)
+        return
+    }
     check(player is AniAVKitMediampPlayer) { "MediampPlayer in iOS must be AniAVKitMediampPlayer, but got $player" }
 
     val avPlayer = player.impl
