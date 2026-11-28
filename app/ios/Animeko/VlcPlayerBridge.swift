@@ -193,8 +193,8 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer {
     func setVolume(volume: Float, muted: Bool) {
         self.volume = volume
         self.muted = muted
-        player.audio.volume = Int32((volume * 100).rounded())
-        player.audio.isMuted = muted
+        player.audio?.volume = Int32((volume * 100).rounded())
+        player.audio?.isMuted = muted
     }
 
     func setAspectRatio(mode: Int32) {
