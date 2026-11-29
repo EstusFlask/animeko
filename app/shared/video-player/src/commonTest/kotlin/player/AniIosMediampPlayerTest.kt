@@ -68,6 +68,52 @@ class AniIosMediampPlayerTest {
     }
 
     @Test
+    fun `long press restores native speed immediately while playback is buffering`() = playerTest { players ->
+        val native = FakeVlcPlayback()
+        val player = AniVlcMediampPlayer(native, backgroundScope.coroutineContext)
+        players += player
+        player.setMediaData(UriMediaData("https://emby.test/video.mkv"), true, 0)
+        val speed = player.features[PlaybackSpeed]!!
+        speed.set(1.3f)
+        native.observed = native.observed.copy(buffering = true)
+        advanceTimeBy(250)
+        runCurrent()
+        assertTrue(player.state.value.isBuffering)
+        val skip = PlayerFastSkipState(speed, GestureIndicatorState(), 2.5f).fastSkipState
+        val ticket = skip.startSkipping(SkipDirection.FORWARD)
+        assertEquals(2.5f, native.rates.last())
+        skip.stopSkipping(ticket)
+        assertEquals(listOf(1.3f, 2.5f, 1.3f), native.rates)
+        assertTrue(player.state.value.playWhenReady)
+        native.observed = native.observed.copy(buffering = false)
+        advanceTimeBy(250)
+        runCurrent()
+        assertEquals(listOf(1.3f, 2.5f, 1.3f), native.rates)
+        assertTrue(player.state.value.isPlaying)
+    }
+
+    @Test
+    fun `resuming buffered playback applies the stored speed without waiting for progress`() = playerTest { players ->
+        val native = FakeVlcPlayback()
+        val player = AniVlcMediampPlayer(native, backgroundScope.coroutineContext)
+        players += player
+        player.setMediaData(UriMediaData("https://emby.test/video.mkv"), true, 0)
+        native.observed = native.observed.copy(buffering = true)
+        advanceTimeBy(250)
+        runCurrent()
+        player.pause()
+        runCurrent()
+        player.features[PlaybackSpeed]!!.set(2.5f)
+        assertTrue(native.rates.isEmpty())
+        assertFalse(player.state.value.playWhenReady)
+        player.play()
+        runCurrent()
+        assertEquals(listOf(2.5f), native.rates)
+        assertTrue(player.state.value.isBuffering)
+        assertTrue(player.state.value.playWhenReady)
+    }
+
+    @Test
     fun `opening waits for the native resume position and retains real buffering`() = playerTest { players ->
         val native = FakeVlcPlayback().apply { applyStartPosition = false }
         val player = AniVlcMediampPlayer(native, backgroundScope.coroutineContext)

@@ -27,10 +27,13 @@ import kotlinx.coroutines.withTimeout
 import me.him188.ani.app.platform.VlcPlayback
 import me.him188.ani.app.platform.VlcPlaybackSnapshot
 import me.him188.ani.app.platform.VlcTrack
+import me.him188.ani.utils.logging.info
+import me.him188.ani.utils.logging.logger
 import org.openani.mediamp.AbstractMediampPlayer
 import org.openani.mediamp.ExperimentalMediampApi
 import org.openani.mediamp.InternalForInheritanceMediampApi
 import org.openani.mediamp.InternalMediampApi
+import org.openani.mediamp.MediaStatus
 import org.openani.mediamp.OpenResult
 import org.openani.mediamp.PlaybackErrorCode
 import org.openani.mediamp.PlaybackException
@@ -57,10 +60,15 @@ class AniVlcMediampPlayer(
     override val impl: VlcPlayback,
     parentCoroutineContext: CoroutineContext,
 ) : AbstractMediampPlayer(parentCoroutineContext) {
+    private companion object {
+        private val logger = logger<AniVlcMediampPlayer>()
+    }
+
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob(parentCoroutineContext[Job]))
     private var session: PlaybackSessionHandle? = null
     private var polling: Job? = null
     private var appliedRate: Float? = null
+    private var previousObservedRate: Float? = null
     private val clock = TimeSource.Monotonic.markNow()
     private var previousReadBytes = -1L
     private var previousReadTime = 0L
@@ -79,9 +87,18 @@ class AniVlcMediampPlayer(
         impl::selectSubtitleTrack,
     )
     val nativeSnapshot = MutableStateFlow<VlcPlaybackSnapshot?>(null)
+    private val playbackSpeed = machinePlaybackSpeed()
 
     override val features = buildPlayerFeatures {
-        add(PlaybackSpeed, machinePlaybackSpeed())
+        add(PlaybackSpeed, object : PlaybackSpeed by playbackSpeed {
+            override fun set(speed: Float) {
+                playbackSpeed.set(speed)
+                val current = state.value
+                if (current.mediaStatus == MediaStatus.Ready && current.playWhenReady && current.isBuffering) {
+                    setRateImpl(playbackSpeed.value)
+                }
+            }
+        })
         add(NetworkStats, object : NetworkStats {
             override val downloadSpeedBytesPerSecond = downloadSpeed
         })
@@ -130,6 +147,7 @@ class AniVlcMediampPlayer(
             ?: throw PlaybackException(PlaybackErrorCode.IO, "VLC requires a URI media source")
         polling?.cancel()
         this.session = session
+        previousObservedRate = null
         previousReadBytes = -1
         downloadSpeed.value = NetworkStats.UNKNOWN_SPEED
         try {
@@ -206,6 +224,7 @@ class AniVlcMediampPlayer(
 
     override fun playImpl() {
         impl.play()
+        setRateImpl(playbackSpeed.value)
         session?.reportTransport(readNativeSnapshot().transport())
     }
 
@@ -224,6 +243,7 @@ class AniVlcMediampPlayer(
 
     override fun setRateImpl(rate: Float) {
         if (appliedRate == rate) return
+        logger.info { "VLC rate requested=$rate buffering=${state.value.isBuffering}" }
         impl.setRate(rate)
         appliedRate = rate
     }
@@ -247,6 +267,14 @@ class AniVlcMediampPlayer(
 
     private fun updateMetadata(snapshot: VlcPlaybackSnapshot) {
         nativeSnapshot.value = snapshot
+        if (previousObservedRate != snapshot.rate) {
+            previousObservedRate = snapshot.rate
+            logger.info {
+                "VLC rate observed=${snapshot.rate} position=${snapshot.positionMillis} " +
+                        "buffering=${snapshot.buffering} audioFrames=${snapshot.decodedAudioFrames} " +
+                        "videoFrames=${snapshot.decodedVideoFrames}"
+            }
+        }
         audio.update(snapshot.audioTracks, snapshot.selectedAudioTrack)
         subtitles.update(snapshot.subtitleTracks, snapshot.selectedSubtitleTrack)
     }
