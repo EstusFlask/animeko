@@ -11,10 +11,10 @@ import application
 
 /// VLC owns demuxing, decoding, audio time stretching and the original media buffer.
 final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer {
-    private let player = VLCMediaPlayer(options: [
-        "--no-video-title-show", "--network-caching=1500", "--file-caching=300",
-        "--audio-time-stretch", "--no-sub-autodetect-file"
-    ])
+    private static let configureEvents: Void = {
+        VLCLibrary.sharedEventsConfiguration = VLCEventsLegacyConfiguration()
+    }()
+    private let player: VLCMediaPlayer
     private let container = VlcVideoView(frame: .zero)
     private var requestedPlay = false
     private var ready = false
@@ -29,10 +29,16 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer {
     private var seekTimer: Timer?
     private var observers: [NSObjectProtocol] = []
     private var source: (uri: String, headers: [String: String])?
+    private var previousSnapshotStatus: Int32 = -1
 
     var view: UIView { container }
 
     override init() {
+        _ = Self.configureEvents
+        player = VLCMediaPlayer(options: [
+            "--no-video-title-show", "--network-caching=1500", "--file-caching=300",
+            "--audio-time-stretch", "--no-sub-autodetect-file"
+        ])
         super.init()
         player.drawable = container.drawable
         container.isUserInteractionEnabled = false
@@ -62,6 +68,7 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer {
         source = (uri, headers)
         requestedPlay = playWhenReady
         ready = false
+        previousSnapshotStatus = -1
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         let media = VLCMedia(url: url)
@@ -83,11 +90,12 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer {
 
     func snapshot() -> VlcPlaybackSnapshot {
         let state = player.state
-        if state == .playing || state == .paused {
+        let nativePlaying = player.isPlaying
+        if nativePlaying || state == .playing || state == .paused {
             if !ready { container.setNeedsLayout() }
             ready = true
         }
-        if state == .playing && !requestedPlay { player.pause() }
+        if nativePlaying && !requestedPlay { player.pause() }
         let status: Int32
         if closed { status = 0 }
         else if openError || state == .error { status = 4 }
@@ -96,12 +104,19 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer {
         else { status = ready ? 2 : 1 }
         let stats = player.media?.statistics
         let size = player.videoSize
+        let positionMillis = Int64(player.time.intValue)
+        let durationMillis = Int64(player.media?.length.intValue ?? 0)
+        if status != previousSnapshotStatus {
+            NSLog("Animeko VLC snapshot status=%d cachedState=%ld nativePlaying=%d position=%lld duration=%lld",
+                  status, state.rawValue, nativePlaying ? 1 : 0, positionMillis, durationMillis)
+            previousSnapshotStatus = status
+        }
         return VlcPlaybackSnapshot(
             status: status,
             playWhenReady: requestedPlay,
             buffering: state == .opening || state == .buffering,
-            positionMillis: Int64(player.time.intValue),
-            durationMillis: Int64(player.media?.length.intValue ?? 0),
+            positionMillis: positionMillis,
+            durationMillis: durationMillis,
             rate: player.rate,
             videoWidth: Int32(size.width), videoHeight: Int32(size.height),
             readBytes: Int64(UInt32(truncatingIfNeeded: stats?.readBytes ?? 0)),
@@ -112,7 +127,8 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer {
             audioTracks: tracks(player.audioTrackIndexes, player.audioTrackNames),
             subtitleTracks: tracks(player.videoSubTitlesIndexes, player.videoSubTitlesNames),
             selectedAudioTrack: player.currentAudioTrackIndex,
-            selectedSubtitleTrack: player.currentVideoSubTitleIndex
+            selectedSubtitleTrack: player.currentVideoSubTitleIndex,
+            nativePlaying: nativePlaying
         )
     }
 

@@ -13,13 +13,17 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.test.assertIs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -32,10 +36,105 @@ import me.him188.ani.app.videoplayer.ui.gesture.PlayerFastSkipState
 import me.him188.ani.app.videoplayer.ui.gesture.SkipDirection
 import org.openani.mediamp.InternalMediampApi
 import org.openani.mediamp.MediampPlayer
+import org.openani.mediamp.MediaStatus
+import org.openani.mediamp.PlaybackException
 import org.openani.mediamp.features.PlaybackSpeed
 import org.openani.mediamp.source.UriMediaData
 
 class AniIosMediampPlayerTest {
+    @Test
+    fun `native playback accepts late duration updates and reports opening timeouts as errors`() = playerTest { players ->
+        val native = FakeVlcPlayback().apply {
+            readyOnOpen = false
+            observed = observed.copy(durationMillis = 0)
+        }
+        val player = AniVlcMediampPlayer(native, backgroundScope.coroutineContext)
+        players += player
+        val data = UriMediaData("https://emby.test/video.mkv")
+        val opening = async { player.setMediaData(data, true, 0) }
+        runCurrent()
+        native.observed = native.observed.copy(nativePlaying = true)
+        advanceTimeBy(250)
+        runCurrent()
+        assertTrue(opening.isCompleted)
+        assertEquals(null, player.mediaProperties.value?.durationMillis)
+        native.observed = native.observed.copy(durationMillis = 1_314_830, positionMillis = 1_000)
+        advanceTimeBy(250)
+        runCurrent()
+        assertEquals(1_314_830, player.mediaProperties.value?.durationMillis)
+        player.stopPlayback()
+        native.observed = native.observed.copy(nativePlaying = false)
+        val failed = async { runCatching { player.setMediaData(UriMediaData("https://emby.test/timeout.mkv"), true, 0) } }
+        runCurrent()
+        advanceTimeBy(60_001)
+        runCurrent()
+        assertIs<PlaybackException>(failed.await().exceptionOrNull())
+        assertIs<MediaStatus.Error>(player.state.value.mediaStatus)
+        assertTrue(native.stops > 0)
+    }
+
+    @Test
+    fun `native playback completes opening when the cached state is still opening`() = playerTest { players ->
+        val native = FakeVlcPlayback().apply {
+            readyOnOpen = false
+            observed = observed.copy(durationMillis = 0)
+        }
+        val player = AniVlcMediampPlayer(native, backgroundScope.coroutineContext)
+        players += player
+        val opening = async { player.setMediaData(UriMediaData("https://emby.test/video.mkv"), true, 669_877) }
+        runCurrent()
+        native.observed = native.observed.copy(status = 1, nativePlaying = true, buffering = true, durationMillis = 1_314_830, positionMillis = 670_000)
+        advanceTimeBy(250)
+        runCurrent()
+        assertTrue(opening.isCompleted, "Native playback must complete preparation even if the cached state lags")
+        assertTrue(player.state.value.isPlaying)
+        assertEquals(1_314_830, player.mediaProperties.value?.durationMillis)
+        native.observed = native.observed.copy(positionMillis = 673_000)
+        advanceTimeBy(250)
+        runCurrent()
+        assertEquals(673_000, player.currentPositionMillis.value)
+        player.features[PlaybackSpeed]!!.set(2.5f)
+        assertEquals(2.5f, native.rates.last())
+        player.seekTo(900_000)
+        native.observed = native.observed.copy(positionMillis = 900_100)
+        native.seekCompletion!!()
+        runCurrent()
+        assertEquals(900_100, player.currentPositionMillis.value)
+    }
+
+    @Test
+    fun `asynchronous original playback publishes ready duration and progressing position to collectors`() = playerTest { players ->
+        val web = AniVlcMediampPlayer(FakeVlcPlayback(), backgroundScope.coroutineContext)
+        val native = FakeVlcPlayback().apply {
+            readyOnOpen = false
+            observed = observed.copy(durationMillis = 0)
+        }
+        val file = AniVlcMediampPlayer(native, backgroundScope.coroutineContext)
+        val router = AniIosMediampPlayer(web, { file }, backgroundScope.coroutineContext)
+        players += router
+        var playing = false
+        var duration: Long? = null
+        var position = 0L
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { router.state.collect { playing = it.isPlaying } }
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { router.mediaProperties.collect { duration = it?.durationMillis } }
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { router.currentPositionMillis.collect { position = it } }
+        val opening = async { router.setMediaData(UriMediaData("https://emby.test/video.mkv", options = listOf(IOS_ORIGINAL_FILE_PLAYBACK_OPTION)), true, 669_877) }
+        runCurrent()
+        assertFalse(opening.isCompleted)
+        native.observed = native.observed.copy(status = 2, durationMillis = 1_314_830, positionMillis = 670_000)
+        advanceTimeBy(250)
+        runCurrent()
+        assertTrue(opening.isCompleted)
+        assertTrue(playing)
+        assertEquals(1_314_830, duration)
+        native.observed = native.observed.copy(positionMillis = 673_000)
+        advanceTimeBy(250)
+        runCurrent()
+        assertEquals(673_000, position)
+        router.features[PlaybackSpeed]!!.set(2.5f)
+        assertEquals(2.5f, native.rates.last())
+    }
+
     @Test
     fun `ordinary web videos retain the default player without creating VLC`() = playerTest { players ->
         val webNative = FakeVlcPlayback()

@@ -30,6 +30,9 @@ VLC 直接按原文件 URL 读取、解封装和解码。Emby 同源媒体地址
 `VlcPlayerBridge.swift` 通过 `ISwiftVlcPlayer` 返回原生 view、控制接口和快照，
 `AniVlcMediampPlayer` 把快照映射到 Mediamp 会话状态机。打开失败、取消和关闭均停止原生输入；
 seek 完成报告实际位置，旧会话的回调由会话 handle 丢弃。视图不接收触摸，长按等手势由 Compose 处理。
+VLC 事件通过主线程队列更新缓存属性；快照同时携带直接读取的 `isPlaying`。
+原生已在播放时，Mediamp 将缓存中的 Opening / Buffering 映射为已就绪并解除缓冲，
+媒体时长与位置由同一会话快照持续更新。60 秒内未就绪作为打开失败报告，取消加载保持取消语义。
 
 倍速调用 VLC 的连续播放倍率，音频启用 time stretching；长按松手恢复用户原倍率。
 VLC 负责原生内封字幕、外挂字幕、音轨选择和字幕延迟。

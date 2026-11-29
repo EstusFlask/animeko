@@ -49,4 +49,6 @@ data class VlcPlaybackSnapshot(
     val subtitleTracks: List<VlcTrack>,
     val selectedAudioTrack: Int,
     val selectedSubtitleTrack: Int,
+    /** Direct native playback fact, independent of the last cached state event. */
+    val nativePlaying: Boolean = false,
 )

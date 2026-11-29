@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -129,21 +130,26 @@ class AniVlcMediampPlayer(
         downloadSpeed.value = NetworkStats.UNKNOWN_SPEED
         try {
             impl.open(uri.uri, uri.headers, startPositionMillis, playWhenReady)
-            val ready = withTimeout(60_000) {
-                while (true) {
-                    val snapshot = impl.snapshot()
-                    if (snapshot.status == 4) throw playbackFailure()
-                    if (snapshot.status == 2 || snapshot.status == 3) return@withTimeout snapshot
-                    delay(50)
+            val ready = try {
+                withTimeout(60_000) {
+                    while (true) {
+                        val snapshot = readNativeSnapshot()
+                        nativeSnapshot.value = snapshot
+                        if (snapshot.status == 4) throw playbackFailure()
+                        if (snapshot.status == 2 || snapshot.status == 3) return@withTimeout snapshot
+                        delay(50)
+                    }
+                    @Suppress("UNREACHABLE_CODE")
+                    error("Unreachable")
                 }
-                @Suppress("UNREACHABLE_CODE")
-                error("Unreachable")
+            } catch (timeout: TimeoutCancellationException) {
+                throw PlaybackException(PlaybackErrorCode.IO, "VLC did not become ready within 60 seconds", timeout)
             }
             uri.extraFiles.subtitles.forEach { impl.addSubtitle(it.uri) }
             updateMetadata(ready)
             val pollJob = scope.launch {
                 while (session.isValid) {
-                    val snapshot = impl.snapshot()
+                    val snapshot = readNativeSnapshot()
                     nativeSnapshot.value = snapshot
                     updateMetadata(snapshot)
                     when (snapshot.status) {
@@ -180,18 +186,18 @@ class AniVlcMediampPlayer(
 
     override fun playImpl() {
         impl.play()
-        session?.reportTransport(impl.snapshot().transport())
+        session?.reportTransport(readNativeSnapshot().transport())
     }
 
     override fun pauseImpl() {
         impl.pause()
-        session?.reportTransport(impl.snapshot().transport())
+        session?.reportTransport(readNativeSnapshot().transport())
     }
 
     override fun seekImpl(positionMillis: Long, seekGeneration: Int) {
         val owner = session ?: return
         impl.seekTo(positionMillis) {
-            val snapshot = impl.snapshot()
+            val snapshot = readNativeSnapshot()
             owner.notifySeekCompleted(seekGeneration, snapshot.positionMillis, snapshot.transport())
         }
     }
@@ -234,6 +240,14 @@ class AniVlcMediampPlayer(
     }
 
     private fun playbackFailure() = PlaybackException(PlaybackErrorCode.IO, "VLC could not play the original media")
+
+    /** Direct native playback takes precedence over cached opening and buffering events. */
+    private fun readNativeSnapshot(): VlcPlaybackSnapshot {
+        val snapshot = impl.snapshot()
+        return if (snapshot.nativePlaying && snapshot.status in 1..2) {
+            snapshot.copy(status = 2, buffering = false)
+        } else snapshot
+    }
 }
 
 private fun VlcPlaybackSnapshot.transport() = TransportSnapshot(playWhenReady, buffering)

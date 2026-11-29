@@ -204,6 +204,10 @@ class PlayerSession(
             logger.info { "Set media data to player at ${startPositionMillis}ms: $preparedData" }
             // v2: setMediaData 挂起直到媒体真正打开, 播放意图和起播位置随打开一并生效.
             player.setMediaData(preparedData, playWhenReady = true, startPositionMillis = startPositionMillis)
+            logger.info {
+                "Player media ready: state=${player.state.value}, position=${player.currentPositionMillis.value}ms, " +
+                        "duration=${player.mediaProperties.value?.durationMillis}ms"
+            }
             platformMediaPlayback = preparedPlatformPlayback
             preparedPlatformPlayback = null
             hlsPlaybackProxySession = preparedHlsPlaybackProxySession
