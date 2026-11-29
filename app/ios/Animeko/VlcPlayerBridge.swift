@@ -83,7 +83,11 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer, VLCMediaPlayerDelegate {
         player.minimalTimePeriod = 200_000
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
-        let media = VLCMedia(url: url)
+        guard let media = VLCMedia(url: url) else {
+            openError = true
+            stop()
+            return
+        }
         for (name, value) in headers {
             switch name.lowercased() {
             case "user-agent": media.addOption(":http-user-agent=\(value)")
