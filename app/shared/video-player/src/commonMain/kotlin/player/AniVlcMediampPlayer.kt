@@ -151,7 +151,9 @@ class AniVlcMediampPlayer(
         previousReadBytes = -1
         downloadSpeed.value = NetworkStats.UNKNOWN_SPEED
         try {
-            impl.open(uri.uri, uri.headers, startPositionMillis, playWhenReady)
+            // Resume seeks share the complete media timeline with audio, video and subtitles.
+            val resumeSeek = startPositionMillis > 0
+            impl.open(uri.uri, uri.headers, 0, playWhenReady && !resumeSeek)
             var ready = try {
                 withTimeout(60_000) {
                     while (true) {
@@ -181,8 +183,16 @@ class AniVlcMediampPlayer(
                 }
                 ready = readNativeSnapshot()
                 if (ready.status == 4) throw playbackFailure()
+                if (abs(ready.positionMillis - startPositionMillis) > 2_000) {
+                    throw PlaybackException(PlaybackErrorCode.IO, "VLC did not reach the initial seek position")
+                }
             }
             appliedRate = ready.rate
+            if (resumeSeek && playWhenReady) {
+                setRateImpl(playbackSpeed.value)
+                impl.play()
+                ready = readNativeSnapshot()
+            }
             uri.extraFiles.subtitles.forEach { impl.addSubtitle(it.uri) }
             updateMetadata(ready)
             val pollJob = scope.launch {
@@ -294,11 +304,11 @@ class AniVlcMediampPlayer(
 
     private fun playbackFailure() = PlaybackException(PlaybackErrorCode.IO, "VLC could not play the original media")
 
-    /** Direct native playback establishes readiness when the opening event cache lags. */
+    /** Direct native playback establishes readiness when opening or terminal events lag. */
     private fun readNativeSnapshot(): VlcPlaybackSnapshot {
         val snapshot = impl.snapshot()
-        return if (snapshot.nativePlaying && snapshot.status == 1) {
-            snapshot.copy(status = 2, buffering = false)
+        return if (snapshot.nativePlaying && (snapshot.status == 1 || snapshot.status == 3)) {
+            snapshot.copy(status = 2, buffering = snapshot.status != 1 && snapshot.buffering)
         } else snapshot
     }
 }

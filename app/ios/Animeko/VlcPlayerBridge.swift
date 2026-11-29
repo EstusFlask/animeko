@@ -4,6 +4,7 @@
  */
 
 import AVFoundation
+import ObjectiveC
 import UIKit
 import VLCKit
 import application
@@ -13,6 +14,7 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer, VLCMediaPlayerDelegate {
     private static let configureEvents: Void = {
         VLCLibrary.sharedEventsConfiguration = VLCEventsLegacyConfiguration()
     }()
+    private static var retainedMediaKey: UInt8 = 0
     private let library: VLCLibrary
     private var player: VLCMediaPlayer
     private let container = VlcVideoView(frame: .zero)
@@ -30,6 +32,8 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer, VLCMediaPlayerDelegate {
     private var seekTimer: Timer?
     private var observers: [NSObjectProtocol] = []
     private var source: (uri: String, headers: [String: String])?
+    private var sourceMedia: VLCMedia?
+    private var subtitleDelayMillis: Int64 = 0
     private var previousSnapshotStatus: Int32 = -1
 
     var view: UIView { container }
@@ -37,9 +41,8 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer, VLCMediaPlayerDelegate {
     override init() {
         _ = Self.configureEvents
         let library = VLCLibrary(options: [
-            "--no-video-title-show", "--network-caching=300", "--file-caching=300",
-            // Audio and video follow the input timeline across playback rate changes.
-            "--clock-master=input",
+            "--no-video-title-show", "--network-caching=1000", "--file-caching=1000",
+            "--clock-master=audio",
             "--audio-time-stretch", "--no-sub-autodetect-file"
         ])
         self.library = library
@@ -69,7 +72,7 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer, VLCMediaPlayerDelegate {
     func open(uri: String, headers: [String: String], startPositionMillis: Int64, playWhenReady: Bool) {
         stop()
         openError = false
-        guard !closed, let url = URL(string: uri) else { openError = true; return }
+        guard !closed, startPositionMillis == 0, let url = URL(string: uri) else { openError = true; return }
         source = (uri, headers)
         requestedPlay = playWhenReady
         ready = false
@@ -97,10 +100,11 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer, VLCMediaPlayerDelegate {
             default: break // Other HTTP headers are handled by the authenticated byte relay.
             }
         }
-        if startPositionMillis > 0 {
-            media.addOption(":start-time=\(Double(startPositionMillis) / 1000)")
-        }
         if !playWhenReady { media.addOption(":start-paused") }
+        sourceMedia = media
+        // Queued VLCKit media callbacks read the descriptor's Objective-C user data.
+        // Their retained player also owns the media until those callbacks finish.
+        objc_setAssociatedObject(player, &Self.retainedMediaKey, media, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         player.media = media
         player.play()
         setVolume(volume: volume, muted: muted)
@@ -120,12 +124,12 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer, VLCMediaPlayerDelegate {
         if closed { status = 0 }
         else if openError || state == .error { status = 4 }
         else if source == nil { status = 0 }
-        else if ready && state == .stopped { status = 3 }
+        else if ready && state == .stopped && !nativePlaying { status = 3 }
         else { status = ready ? 2 : 1 }
-        let stats = player.media?.statistics
+        let stats = sourceMedia?.statistics
         let size = player.videoSize
         let positionMillis = player.time.value?.int64Value ?? 0
-        let durationMillis = player.media?.length.value?.int64Value ?? 0
+        let durationMillis = sourceMedia?.length.value?.int64Value ?? 0
         let audioTracks = player.audioTracks
         let subtitleTracks = player.textTracks
         let audio = tracks(audioTracks)
@@ -176,11 +180,11 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer, VLCMediaPlayerDelegate {
         ready = false
         buffering = false
         source = nil
+        sourceMedia = nil
         player.delegate = nil
         // Drawable detachment drains queued play and pause commands before stopping.
         player.drawable = nil
         player.stop()
-        player.media = nil
     }
 
     func close() {
@@ -198,11 +202,13 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer, VLCMediaPlayerDelegate {
         finishSeek()
         guard !closed, source != nil else { completion(); return }
         var issued = false
-        if ready && player.state == .stopped, let currentSource = source {
+        if ready && player.state == .stopped && !player.isPlaying, let currentSource = source {
             let intent = requestedPlay
+            let rate = desiredRate
             open(uri: currentSource.uri, headers: currentSource.headers,
-                 startPositionMillis: positionMillis, playWhenReady: intent)
-            issued = true
+                 startPositionMillis: 0, playWhenReady: false)
+            setRate(rate: rate)
+            requestedPlay = intent
         }
         pendingSeek = completion
         let started = Date()
@@ -214,10 +220,11 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer, VLCMediaPlayerDelegate {
             }
             let elapsed = Date().timeIntervalSince(started)
             let position = self.player.time.value?.int64Value ?? 0
-            if self.player.state == .error || elapsed >= 5 ||
-                (issued && elapsed >= 0.15 && abs(position - positionMillis) <= 1500) {
+            let reached = issued && elapsed >= 0.15 && abs(position - positionMillis) <= 1500
+            if self.player.state == .error || elapsed >= 5 || reached {
                 NSLog("Animeko VLC seek target=%lld actual=%lld elapsed=%.2f issued=%d",
                       positionMillis, position, elapsed, issued ? 1 : 0)
+                if reached && self.requestedPlay && self.player.state == .paused { self.player.play() }
                 self.finishSeek()
             }
         }
@@ -278,7 +285,10 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer, VLCMediaPlayerDelegate {
         if id < 0 { player.deselectAllTextTracks() }
         else { player.textTracks.first { trackIds[$0.trackId] == id }?.isSelectedExclusively = true }
     }
-    func setSubtitleDelay(delayMillis: Int64) { player.currentVideoSubTitleDelay = Int(clamping: delayMillis * 1000) }
+    func setSubtitleDelay(delayMillis: Int64) {
+        subtitleDelayMillis = delayMillis
+        player.currentVideoSubTitleDelay = Int(clamping: delayMillis * 1000)
+    }
 
     func addSubtitle(uri: String) -> Bool {
         guard let url = URL(string: uri) else { return false }
@@ -308,6 +318,8 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer, VLCMediaPlayerDelegate {
         if newState == .playing || newState == .paused {
             if !ready { container.setNeedsLayout() }
             ready = true
+            player.currentVideoSubTitleDelay = Int(clamping: subtitleDelayMillis * 1000)
+            setVolume(volume: volume, muted: muted)
         }
         NSLog("Animeko VLC state=%ld play=%d buffering=%d position=%lld",
               newState.rawValue, requestedPlay ? 1 : 0, buffering ? 1 : 0, player.time.value?.int64Value ?? 0)

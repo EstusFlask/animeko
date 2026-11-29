@@ -11,6 +11,7 @@ const val IOS_ORIGINAL_FILE_PLAYBACK_OPTION = "animeko:ios-original-file"
 
 /** Native VLC controls. All calls and snapshots belong to the main dispatcher. */
 interface VlcPlayback {
+    /** Opens the full timeline; [startPositionMillis] is zero and resume positions use [seekTo]. */
     fun open(uri: String, headers: Map<String, String>, startPositionMillis: Long, playWhenReady: Boolean)
     fun snapshot(): VlcPlaybackSnapshot
     fun play()
