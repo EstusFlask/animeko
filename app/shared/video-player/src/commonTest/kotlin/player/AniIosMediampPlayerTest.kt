@@ -43,6 +43,66 @@ import org.openani.mediamp.source.UriMediaData
 
 class AniIosMediampPlayerTest {
     @Test
+    fun `unchanged speed and resumed playback do not repeat native rate commands`() = playerTest { players ->
+        val native = FakeVlcPlayback()
+        val player = AniVlcMediampPlayer(native, backgroundScope.coroutineContext)
+        players += player
+        player.setMediaData(UriMediaData("https://emby.test/video.mkv"), true, 0)
+        val speed = player.features[PlaybackSpeed]!!
+        speed.set(1f)
+        speed.set(1f)
+        assertEquals(emptyList(), native.rates)
+        speed.set(1.3f)
+        speed.set(1.3f)
+        assertEquals(listOf(1.3f), native.rates)
+        player.pause()
+        runCurrent()
+        player.play()
+        runCurrent()
+        assertTrue(player.state.value.isPlaying)
+        assertEquals(listOf(1.3f), native.rates)
+        val skip = PlayerFastSkipState(speed, GestureIndicatorState(), 2.5f).fastSkipState
+        val ticket = skip.startSkipping(SkipDirection.FORWARD)
+        skip.stopSkipping(ticket)
+        assertEquals(listOf(1.3f, 2.5f, 1.3f), native.rates)
+    }
+
+    @Test
+    fun `opening waits for the native resume position and retains real buffering`() = playerTest { players ->
+        val native = FakeVlcPlayback().apply { applyStartPosition = false }
+        val player = AniVlcMediampPlayer(native, backgroundScope.coroutineContext)
+        players += player
+        val opening = async { player.setMediaData(UriMediaData("https://emby.test/video.mkv"), true, 600_000) }
+        runCurrent()
+        assertFalse(opening.isCompleted)
+        assertEquals(600_000, native.seekTarget)
+        native.observed = native.observed.copy(positionMillis = 600_100)
+        native.seekCompletion!!()
+        runCurrent()
+        assertTrue(opening.isCompleted)
+        native.observed = native.observed.copy(status = 2, nativePlaying = true, buffering = true)
+        advanceTimeBy(250)
+        runCurrent()
+        assertTrue(player.state.value.isBuffering)
+        native.observed = native.observed.copy(buffering = false)
+        advanceTimeBy(250)
+        runCurrent()
+        assertTrue(player.state.value.isPlaying)
+    }
+
+    @Test
+    fun `rate deduplication resets when another input starts at native default speed`() = playerTest { players ->
+        val native = FakeVlcPlayback()
+        val player = AniVlcMediampPlayer(native, backgroundScope.coroutineContext)
+        players += player
+        player.setMediaData(UriMediaData("https://emby.test/first.mkv"), true, 0)
+        player.features[PlaybackSpeed]!!.set(1.3f)
+        player.setMediaData(UriMediaData("https://emby.test/second.mkv"), true, 0)
+        assertEquals(listOf(1.3f, 1.3f), native.rates)
+        assertTrue(player.state.value.isPlaying)
+    }
+
+    @Test
     fun `native playback accepts late duration updates and reports opening timeouts as errors`() = playerTest { players ->
         val native = FakeVlcPlayback().apply {
             readyOnOpen = false
@@ -262,19 +322,21 @@ class AniIosMediampPlayerTest {
 
 private class FakeVlcPlayback : VlcPlayback {
     var readyOnOpen = true
+    var applyStartPosition = true
     var stops = 0
     val rates = mutableListOf<Float>()
     var seekCompletion: (() -> Unit)? = null
+    var seekTarget: Long? = null
     var observed = VlcPlaybackSnapshot(0, false, false, 0, 1_200_000, 1f, 1920, 1080, 0, 0, 0, 0, 0, emptyList(), emptyList(), -1, -1)
     override fun open(uri: String, headers: Map<String, String>, startPositionMillis: Long, playWhenReady: Boolean) {
-        observed = observed.copy(status = if (readyOnOpen) 2 else 1, positionMillis = startPositionMillis, playWhenReady = playWhenReady)
+        observed = observed.copy(status = if (readyOnOpen) 2 else 1, positionMillis = if (applyStartPosition) startPositionMillis else 0, playWhenReady = playWhenReady, rate = 1f)
     }
     override fun snapshot() = observed
     override fun play() { observed = observed.copy(playWhenReady = true) }
     override fun pause() { observed = observed.copy(playWhenReady = false) }
     override fun stop() { stops++; observed = observed.copy(status = 0, playWhenReady = false) }
     override fun close() = stop()
-    override fun seekTo(positionMillis: Long, completion: () -> Unit) { seekCompletion = completion }
+    override fun seekTo(positionMillis: Long, completion: () -> Unit) { seekTarget = positionMillis; seekCompletion = completion }
     override fun setRate(rate: Float) { rates += rate; observed = observed.copy(rate = rate) }
     override fun setVolume(volume: Float, muted: Boolean) {}
     override fun setAspectRatio(mode: Int) {}

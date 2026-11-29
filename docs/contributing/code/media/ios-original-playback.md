@@ -16,7 +16,7 @@ VLC 按需创建；普通网页播放不会创建 VLC 实例。
 ## 原文件读取与认证
 
 VLC 直接按原文件 URL 读取、解封装和解码。Emby 同源媒体地址使用编码后的 `api_key`，
-外部媒体地址不附加 Emby token。VLC 3 可直接设置 User-Agent 与 Referer。
+外部媒体地址不附加 Emby token。VLC 可直接设置 User-Agent 与 Referer。
 其他认证头由 `VlcOriginalPlaybackPreparer` 的会话内 HTTP 字节中继提供，例如 WebDAV Basic 认证。
 中继保留 Range、206、Content-Range 与 Content-Length，按下游需求复制原字节；
 不生成 HLS、不重编码音频、不把原文件下载到临时磁盘。
@@ -31,11 +31,18 @@ VLC 直接按原文件 URL 读取、解封装和解码。Emby 同源媒体地址
 `AniVlcMediampPlayer` 把快照映射到 Mediamp 会话状态机。打开失败、取消和关闭均停止原生输入；
 seek 完成报告实际位置，旧会话的回调由会话 handle 丢弃。视图不接收触摸，长按等手势由 Compose 处理。
 VLC 事件通过主线程队列更新缓存属性；快照同时携带直接读取的 `isPlaying`。
-原生已在播放时，Mediamp 将缓存中的 Opening / Buffering 映射为已就绪并解除缓冲，
-媒体时长与位置由同一会话快照持续更新。60 秒内未就绪作为打开失败报告，取消加载保持取消语义。
+原生已在播放时，Mediamp 将缓存中的 Opening 映射为已就绪并解除初始缓冲，
+媒体时长与位置由同一会话快照持续更新。已就绪后的缓冲进度独立于原生播放标志传递。
+60 秒内未就绪作为打开失败报告，取消加载保持取消语义。
+原生起播位置偏离续播目标超过 2 秒时，准备过程等待一次实际 seek；等待支持取消并有超时。
+每个输入使用独立的原生播放器，共享同一个 VLCLibrary。停止时解除 delegate 和 drawable，
+缓存属性与异步停止事件归属各自的输入。暂停起播通过原生 start-paused 选项实现。
 
 倍速调用 VLC 的连续播放倍率，音频启用 time stretching；长按松手恢复用户原倍率。
+倍率命令按当前输入去重；暂停恢复只更新播放意图，保持原生倍率与音频处理连续。
+音频缓冲、时钟和系统音频会话的暂停恢复由 VLC 4 管理。
 VLC 负责原生内封字幕、外挂字幕、音轨选择和字幕延迟。
+原生字符串轨道标识映射为会话内整数，轨道列表变化不改变已有标识；输入字节计数使用 64 位。
 此验证后端没有接入 AVPlayerLayer 画中画、AVKit 画质增强或应用文字覆盖层的简繁转换与高级外观。
 这些能力不从 AVKit 的支持情况推定。
 
@@ -44,14 +51,17 @@ VLC 负责原生内封字幕、外挂字幕、音轨选择和字幕延迟。
 
 ## 构建与验证
 
-宿主 Podfile 固定 MobileVLCKit 3.7.5；仓库中的官方 podspec 固定归档 SHA256，
+宿主 Podfile 使用仓库内的 VLCKit podspec 包装，固定 VideoLAN 的 VLC 4 开发构建
+`VLCKit-4.0-20261109-1916.zip` 与 SHA256；包装版本为 `4.0.0.20261109`。
+归档 URL 与校验值取自 [官方 Package.swift 的固定提交](https://github.com/videolan/vlckit/blob/e596c1935260207d8e5d5c5ff91989576d2381dc/Package.swift)。
 CI 的依赖准备脚本将其加入与 ONNX Runtime、Sentry 共用的本地 spec 仓库。
 Swift 桥接文件属于 Xcode Sources，Kotlin 只依赖平台协议，不在 Kotlin/Native 侧直接链接 libVLC。
-运行库来自 [VideoLAN 的 CocoaPods 发布](https://github.com/CocoaPods/Specs/blob/master/Specs/b/f/7/MobileVLCKit/3.7.5/MobileVLCKit.podspec.json)，
-API 与源码见 [VLCKit 3.7.5](https://github.com/videolan/vlckit/tree/3.7.5)。
+Swift 模块为 `VLCKit`；桥接 API 以该归档中的头文件为准。
+这是 CDCI 真机验证使用的开发运行库，原生兼容性和音画同步需要对应 IPA 的设备证据。
 
-主机回归覆盖普通网页不创建 VLC、后端切换、长按倍率恢复、缓冲与播放意图、取消、seek、
+主机回归覆盖普通网页不创建 VLC、后端切换、长按倍率恢复、倍率命令去重、续播 seek、真实缓冲与播放意图、取消、seek、
 API 来源标记与下载隔离，以及认证中继的 Range 和跨源重定向。
 原生解码与性能需要在对应构建的 iPad 上验证：同一集从 0 和 600 秒冷缓存起播，
 2.5× 连续运行 60 秒并检查进度约前进 150 秒、声音、同步、卡顿和掉帧。
+验证暂停恢复、1×/2.5× 切换时的声音连续性，检查无声区间、路由变化与实际倍率回调。
 将源站持续读取、播放器缓冲和实际播放分别比较，避免以瞬时速度替代播放效果。

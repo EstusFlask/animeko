@@ -27,7 +27,7 @@ actual fun rememberPlayerStatsState(player: MediampPlayer): State<PlayerStatsSna
             val active = (player as? AniIosMediampPlayer)?.currentPlayer?.value ?: player
             val vlc = (active as? AniVlcMediampPlayer)?.nativeSnapshot?.value
             value = PlayerStatsSnapshot(
-                backend = if (vlc != null) "MobileVLCKit 3.7.5 / original media" else active.impl::class.simpleName ?: "iOS",
+                backend = if (vlc != null) "VLCKit 4.0-dev 20261109 / original media" else active.impl::class.simpleName ?: "iOS",
                 playbackState = player.state.value.toString(),
                 title = properties?.title,
                 positionMillis = player.currentPositionMillis.value,

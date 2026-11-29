@@ -9,6 +9,8 @@
 package me.him188.ani.app.videoplayer.player
 
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.resume
+import kotlin.math.abs
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
 import me.him188.ani.app.platform.VlcPlayback
 import me.him188.ani.app.platform.VlcPlaybackSnapshot
@@ -57,6 +60,7 @@ class AniVlcMediampPlayer(
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob(parentCoroutineContext[Job]))
     private var session: PlaybackSessionHandle? = null
     private var polling: Job? = null
+    private var appliedRate: Float? = null
     private val clock = TimeSource.Monotonic.markNow()
     private var previousReadBytes = -1L
     private var previousReadTime = 0L
@@ -130,7 +134,7 @@ class AniVlcMediampPlayer(
         downloadSpeed.value = NetworkStats.UNKNOWN_SPEED
         try {
             impl.open(uri.uri, uri.headers, startPositionMillis, playWhenReady)
-            val ready = try {
+            var ready = try {
                 withTimeout(60_000) {
                     while (true) {
                         val snapshot = readNativeSnapshot()
@@ -145,6 +149,22 @@ class AniVlcMediampPlayer(
             } catch (timeout: TimeoutCancellationException) {
                 throw PlaybackException(PlaybackErrorCode.IO, "VLC did not become ready within 60 seconds", timeout)
             }
+            if (startPositionMillis > 0 && abs(ready.positionMillis - startPositionMillis) > 2_000) {
+                try {
+                    withTimeout(6_000) {
+                        suspendCancellableCoroutine<Unit> { continuation ->
+                            impl.seekTo(startPositionMillis) {
+                                if (continuation.isActive) continuation.resume(Unit)
+                            }
+                        }
+                    }
+                } catch (timeout: TimeoutCancellationException) {
+                    throw PlaybackException(PlaybackErrorCode.IO, "VLC did not complete the initial seek", timeout)
+                }
+                ready = readNativeSnapshot()
+                if (ready.status == 4) throw playbackFailure()
+            }
+            appliedRate = ready.rate
             uri.extraFiles.subtitles.forEach { impl.addSubtitle(it.uri) }
             updateMetadata(ready)
             val pollJob = scope.launch {
@@ -202,12 +222,17 @@ class AniVlcMediampPlayer(
         }
     }
 
-    override fun setRateImpl(rate: Float) = impl.setRate(rate)
+    override fun setRateImpl(rate: Float) {
+        if (appliedRate == rate) return
+        impl.setRate(rate)
+        appliedRate = rate
+    }
 
     override fun stopImpl() {
         session = null
         polling?.cancel()
         polling = null
+        appliedRate = null
         impl.stop()
         nativeSnapshot.value = null
         audio.update(emptyList(), -1)
@@ -241,10 +266,10 @@ class AniVlcMediampPlayer(
 
     private fun playbackFailure() = PlaybackException(PlaybackErrorCode.IO, "VLC could not play the original media")
 
-    /** Direct native playback takes precedence over cached opening and buffering events. */
+    /** Direct native playback establishes readiness when the opening event cache lags. */
     private fun readNativeSnapshot(): VlcPlaybackSnapshot {
         val snapshot = impl.snapshot()
-        return if (snapshot.nativePlaying && snapshot.status in 1..2) {
+        return if (snapshot.nativePlaying && snapshot.status == 1) {
             snapshot.copy(status = 2, buffering = false)
         } else snapshot
     }

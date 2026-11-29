@@ -10,7 +10,7 @@ target 'Animeko' do
   pod 'application', :path => '../shared/application'
 
   pod 'Sentry', '~> 8.49.0'
-  pod 'MobileVLCKit', '3.7.5'
+  pod 'VLCKit', '4.0.0.20261109'
 end
 
 post_install do |installer|
