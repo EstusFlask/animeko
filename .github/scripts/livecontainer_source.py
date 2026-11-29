@@ -14,7 +14,7 @@ BUNDLE_IDENTIFIER = "org.animeko.animeko"
 
 
 def gh(*args):
-    return subprocess.check_output(["gh", *args], text=True)
+    return subprocess.check_output(["gh", *args], text=True, encoding="utf-8")
 
 
 def inspect_ipa(path, *, download_url, date):
@@ -50,7 +50,7 @@ def release_version(repository, release, directory):
     version = None
     if any(asset["name"] == "ios-release.json" for asset in assets):
         gh("release", "download", tag, "--repo", repository, "--pattern", "ios-release.json", "--dir", str(directory), "--clobber")
-        version = json.loads((directory / "ios-release.json").read_text())
+        version = json.loads((directory / "ios-release.json").read_text(encoding="utf-8"))
         if version.get("downloadURL") != ipa["browser_download_url"] or version.get("size") != ipa["size"]:
             version = None
     if version is None:
@@ -69,6 +69,15 @@ def release_version(repository, release, directory):
 def build_source(repository, versions):
     if not versions:
         raise ValueError("No published Animeko IPA releases found")
+    # LiveContainer decodes buildNumber; buildVersion also serves AltStore-compatible clients.
+    versions = [{
+        **version,
+        "buildNumber": version["buildVersion"],
+        "localizedDescription": (
+            f"{version.get('localizedDescription', 'Animeko for iOS.')}\n\n"
+            f"Build {version['buildVersion']}."
+        ),
+    } for version in versions]
     def version_key(version):
         return (tuple(int(n) for n in version["version"].split(".")),
                 tuple(int(n) for n in version["buildVersion"].split(".")))
@@ -113,7 +122,7 @@ def main():
                 versions.append(version)
     source = build_source(args.repository, versions)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(source, ensure_ascii=False, indent=2) + "\n")
+    args.output.write_text(json.dumps(source, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     if args.publish:
         tag_exists = subprocess.run(["gh", "release", "view", SOURCE_TAG, "--repo", args.repository], capture_output=True).returncode == 0
         if not tag_exists:

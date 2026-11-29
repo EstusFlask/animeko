@@ -63,8 +63,8 @@ git merge main
 git push origin codex/ci-cd
 ```
 
-推送 `codex/ci-cd` 运行常规构建与 iOS Release IPA 构建，iOS 只上传产物，不发布 Release。
-发布 iOS 时，在包含 CI 配置的提交上创建 `fork-ios/**` 标签并推送，例如：
+推送 `codex/ci-cd` 运行常规构建与 iOS Release IPA 构建，iOS 验证成功后自动发布 Release 并更新 LiveContainer 源。
+也可在包含 CI 配置的提交上创建 `fork-ios/**` 标签并推送，例如：
 
 ```shell
 git tag fork-ios/20261128-1 codex/ci-cd
@@ -76,7 +76,9 @@ git push origin refs/tags/fork-ios/20261128-1
 自定义工作流同时保留 `workflow_dispatch`，其网页入口受默认分支上的工作流定义约束；推送与标签入口不依赖该入口。
 
 `ios-livecontainer-release.yml` 直接维护，手动选择源分支或 commit（留空时使用运行工作流时选择的分支），通过上游 Gradle 任务构建 Release IPA，
-发布 `Animeko <版本号>`，资产名为 `Animeko-<版本号>.ipa`，应用名称为 `Animeko`、bundle ID 为 `org.animeko.animeko`。
+发布 `Animeko <版本号> (<构建号>)`，标签为 `ios-v<版本号>-build.<构建号>`，
+资产名为 `Animeko-<版本号>-build<构建号>.ipa`，应用名称为 `Animeko`、bundle ID 为 `org.animeko.animeko`。
+每个构建使用独立下载地址，旧构建与其校验信息保留。
 `publish_release=false` 时仅上传构建产物与诊断，不发布 Release 或更新 LiveContainer 源，适用于分支验证。
 ONNX Runtime iOS 依赖由 `prepare_onnxruntime_ios.py` 准备：验证固定 SHA512 的 Microsoft NuGet 包，
 提取设备与模拟器 XCFramework，并校验 Objective-C 源码提交与 NuGet 元数据一致。
@@ -84,7 +86,9 @@ ONNX Runtime iOS 依赖由 `prepare_onnxruntime_ios.py` 准备：验证固定 SH
 其中归档通过 SHA256 校验；运行库版本与 `libs.versions.toml` 一致。仓库同时包含经过 SHA256 校验的 Sentry 8.49.2 官方 podspec，
 满足宿主的 `~> 8.49.0` 约束。构建依赖规格仅从准备的仓库解析，Sentry 源码仍由 CocoaPods 从官方仓库下载，
 依赖解析不访问公共 CDN。构建准备阶段运行离线回归测试、安装合成项目依赖并校验仓库配置。
-显示版本移除开发后缀，构建号单调递增。Release 同时包含 `ios-release.json` 元数据与 SHA256 校验。
+显示版本移除开发后缀并沿用源码中的主版本号，构建号由工作流运行编号生成并单调递增。
+Release 同时包含 `ios-release.json` 元数据与 SHA256 校验。源同时提供 `buildNumber` 和 `buildVersion`，
+LiveContainer 使用前者显示构建号；相同主版本号下的构建按数字构建号排序。
 
 LiveContainer 订阅地址固定为 `https://github.com/EstusFlask/animeko/releases/download/livecontainer-source/source.json`。
 `livecontainer-source.yml` 在推送 `fork-source/**` 标签时更新此资产，也支持手动运行。

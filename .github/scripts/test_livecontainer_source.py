@@ -34,6 +34,13 @@ class LiveContainerSourceTests(unittest.TestCase):
         source = module.build_source("owner/repo", [self.version(build="9"), self.version(build="10")])
         self.assertEqual("10", source["apps"][0]["buildVersion"])
 
+    def test_livecontainer_reads_build_number_from_the_versions_list(self):
+        source = module.build_source("owner/repo", [self.version("4.9.1", "50450")])
+        app = json.loads(json.dumps(source))["apps"][0]
+        self.assertEqual("50450", app["versions"][0].get("buildNumber"))
+        self.assertEqual("50450", app.get("buildNumber"))
+        self.assertEqual("50450", app["versions"][0]["buildVersion"])
+
     def test_prereleases_and_source_release_do_not_enter_feed(self):
         for release in [{"draft": True, "prerelease": False, "tag_name": "v4.9.0"}, {"draft": False, "prerelease": True, "tag_name": "v4.9.0"}, {"draft": False, "prerelease": False, "tag_name": module.SOURCE_TAG}]:
             self.assertIsNone(module.release_version("owner/repo", release, Path("unused")))

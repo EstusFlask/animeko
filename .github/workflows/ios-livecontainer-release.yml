@@ -117,8 +117,9 @@ jobs:
           properties.write_text(text, encoding="utf-8")
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
               env.write(f"APP_VERSION={app_version}\n")
-              env.write(f"IPA_NAME=Animeko-{app_version}.ipa\n")
-              env.write(f"RELEASE_TAG=v{app_version}\n")
+              build = os.environ["IOS_BUILD_NUMBER"]
+              env.write(f"IPA_NAME=Animeko-{app_version}-build{build}.ipa\n")
+              env.write(f"RELEASE_TAG=ios-v{app_version}-build.{build}\n")
           PY
           java -version
           xcodebuild -version
@@ -228,6 +229,7 @@ jobs:
           version = {
               "version": info["CFBundleShortVersionString"],
               "buildVersion": info["CFBundleVersion"],
+              "buildNumber": info["CFBundleVersion"],
               "date": datetime.datetime.now(datetime.timezone.utc).isoformat(),
               "downloadURL": download,
               "size": ipa.stat().st_size,
@@ -265,24 +267,24 @@ jobs:
           retention-days: 7
 
       - name: Publish Release
-        if: ${{ inputs.publish_release || startsWith(github.ref, 'refs/tags/fork-ios/') }}
+        if: ${{ github.event_name == 'push' || inputs.publish_release }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-              --target "$SOURCE_COMMIT" --title "Animeko $APP_VERSION" \
+              --target "$SOURCE_COMMIT" --title "Animeko $APP_VERSION ($IOS_BUILD_NUMBER)" \
               --draft --notes-file dist/release-notes.md
           fi
           gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
             "dist/$IPA_NAME" dist/ios-release.json dist/SHA256SUMS --clobber
           gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-            --draft=false --prerelease=false --latest --title "Animeko $APP_VERSION" \
+            --draft=false --prerelease=false --latest --title "Animeko $APP_VERSION ($IOS_BUILD_NUMBER)" \
             --notes-file dist/release-notes.md
 
       - name: Update persistent LiveContainer source
-        if: ${{ inputs.publish_release || startsWith(github.ref, 'refs/tags/fork-ios/') }}
+        if: ${{ github.event_name == 'push' || inputs.publish_release }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/livecontainer_source.py --repository "$GITHUB_REPOSITORY" --publish
