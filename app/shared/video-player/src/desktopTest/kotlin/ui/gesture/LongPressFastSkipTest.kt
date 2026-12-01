@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,6 +30,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import me.him188.ani.app.ui.framework.AniComposeUiTest
 import me.him188.ani.app.ui.framework.assertScreenshot
 import me.him188.ani.app.ui.framework.runAniComposeUiTest
+import me.him188.ani.app.ui.foundation.LocalPlatform
+import me.him188.ani.utils.platform.Platform
+import me.him188.ani.utils.platform.currentPlatform
 import org.openani.mediamp.InternalForInheritanceMediampApi
 import org.openani.mediamp.features.PlaybackSpeed
 import kotlin.test.Test
@@ -63,18 +67,23 @@ class LongPressFastSkipTest {
         }
     }
 
-    private fun runGestureTest(block: AniComposeUiTest.(Fixture) -> Unit) = runAniComposeUiTest {
+    private fun runGestureTest(
+        platform: Platform = currentPlatform(),
+        block: AniComposeUiTest.(Fixture) -> Unit,
+    ) = runAniComposeUiTest {
         val fixture = Fixture()
         setContent {
-            MaterialTheme {
-                if (fixture.visible.value) {
-                    Box(
-                        Modifier.size(320.dp, 160.dp).testTag("target")
-                            .background(Color(0xFF202020))
-                            .longPressFastSkip(fixture.fastSkip, SkipDirection.FORWARD, fixture.pointerType.value),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        GestureIndicator(fixture.indicator)
+            CompositionLocalProvider(LocalPlatform provides platform) {
+                MaterialTheme {
+                    if (fixture.visible.value) {
+                        Box(
+                            Modifier.size(320.dp, 160.dp).testTag("target")
+                                .background(Color(0xFF202020))
+                                .longPressFastSkip(fixture.fastSkip, SkipDirection.FORWARD, fixture.pointerType.value),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            GestureIndicator(fixture.indicator)
+                        }
                     }
                 }
             }
@@ -89,6 +98,19 @@ class LongPressFastSkipTest {
             assertEquals(2.5f, fixture.speed.value)
             assertTrue(fixture.indicator.visible)
         }
+    }
+
+    @Test
+    fun `ios long press starts before the default timeout and restores speed on release`() = runGestureTest(Platform.Ios) { fixture ->
+        onNodeWithTag("target").performTouchInput { down(center) }
+        mainClock.advanceTimeBy(200)
+        runOnIdle { assertEquals(emptyList(), fixture.speed.updates) }
+
+        mainClock.advanceTimeBy(150)
+        runOnIdle { assertEquals(listOf(2.5f), fixture.speed.updates) }
+
+        onNodeWithTag("target").performTouchInput { up() }
+        runOnIdle { fixture.assertRestored(listOf(2.5f, 1.3f)) }
     }
 
     @Test

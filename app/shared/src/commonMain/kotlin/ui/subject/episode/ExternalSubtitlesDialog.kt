@@ -47,6 +47,7 @@ import me.him188.ani.app.data.network.OpenSubtitleFile
 import me.him188.ani.app.data.network.OpenSubtitlePage
 import me.him188.ani.app.data.network.OpenSubtitlesClient
 import me.him188.ani.app.data.network.OpenSubtitlesException
+import me.him188.ani.app.ui.foundation.LocalPlatform
 import me.him188.ani.app.ui.lang.Lang
 import me.him188.ani.app.ui.lang.external_subtitle_auth_error
 import me.him188.ani.app.ui.lang.external_subtitle_disabled
@@ -71,8 +72,11 @@ import me.him188.ani.app.ui.lang.external_subtitle_setup
 import me.him188.ani.app.ui.lang.external_subtitle_title
 import me.him188.ani.app.videoplayer.subtitle.ExternalSubtitleController
 import me.him188.ani.utils.coroutines.IO_
+import me.him188.ani.utils.platform.isIos
 import org.jetbrains.compose.resources.stringResource
 import org.openani.mediamp.MediampPlayer
+
+private val subtitleFileExtensions = listOf("srt", "vtt", "ass", "ssa")
 
 @Composable
 internal fun ExternalSubtitlesDialog(
@@ -116,14 +120,18 @@ internal fun ExternalSubtitlesDialog(
     }
 
     val pickerMedia = remember { mutableStateOf(media) }
-    val picker = rememberFilePickerLauncher(type = FileKitType.File(listOf("srt", "vtt", "ass", "ssa"))) { file ->
+    // iOS file providers can report a generic content type for ASS and SSA files.
+    val pickerExtensions = if (LocalPlatform.current.isIos()) emptyList() else subtitleFileExtensions
+    val picker = rememberFilePickerLauncher(type = FileKitType.File(pickerExtensions)) { file ->
         val target = pickerMedia.value
         if (file != null && target != null) runOperation {
+            val name = file.name
+            require(name.substringAfterLast('.', "").lowercase() in subtitleFileExtensions)
             val bytes = withContext(Dispatchers.IO_) {
                 require(file.size() <= OpenSubtitlesClient.MAX_SUBTITLE_BYTES)
                 file.readBytes()
             }
-            controller.select(file.name, bytes, target)
+            controller.select(name, bytes, target)
         }
     }
     fun searchPage(page: Int) {
