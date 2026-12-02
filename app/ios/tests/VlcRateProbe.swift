@@ -184,13 +184,13 @@ final class VlcRateProbeScene: UIResponder, UIWindowSceneDelegate {
         if !didRequestSeek && (resume || position >= 0.5) {
             didRequestSeek = true
             seekInitiatedAt = now
-            audioBeforeSeek = Int64(clamping: media.statistics?.playedAudioBuffers ?? 0)
+            audioBeforeSeek = Int64(clamping: media.statistics.playedAudioBuffers)
             seek.start(player: player, position: 12_000, shouldPlay: { !resume }) { [weak self, weak player] in
                 self?.didCompleteSeek = true
                 if resume { player?.play() }
             }
         }
-        let audioBuffers = Int64(clamping: media.statistics?.playedAudioBuffers ?? 0) - audioBeforeSeek
+        let audioBuffers = Int64(clamping: media.statistics.playedAudioBuffers) - audioBeforeSeek
         if didCompleteSeek && position >= 13 && player.isPlaying && audioBuffers >= 15 {
             timer?.invalidate()
             do {
