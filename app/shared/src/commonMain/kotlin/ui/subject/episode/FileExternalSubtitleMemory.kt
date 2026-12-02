@@ -31,8 +31,8 @@ import kotlin.io.encoding.Base64
 
 internal class FileExternalSubtitleMemory(private val directory: SystemPath) : ExternalSubtitleMemory {
     private companion object {
-        // More than one playback page can save subtitles to the same directory.
-        val writes = Mutex()
+        // Reopening a video must wait for a pending save from the previous page.
+        val access = Mutex()
     }
 
     @Serializable
@@ -44,15 +44,17 @@ internal class FileExternalSubtitleMemory(private val directory: SystemPath) : E
     private fun filename(key: String): String =
         Buffer().apply { writeString(key) }.readAndDigest(DigestAlgorithm.SHA256).toHexString() + ".json"
 
-    override suspend fun load(key: String): RememberedSubtitles? = withContext(Dispatchers.IO_) {
-        val file = directory.resolve(filename(key))
-        if (!file.exists()) return@withContext null
-        val record = SystemFileSystem.source(file.path).buffered().use { Json.decodeFromString<Record>(it.readString()) }
-        RememberedSubtitles(record.files.map { RememberedSubtitle(it.name, Base64.decode(it.content), it.offsetMillis) }, record.selectedName)
+    override suspend fun load(key: String): RememberedSubtitles? = access.withLock {
+        withContext(Dispatchers.IO_) {
+            val file = directory.resolve(filename(key))
+            if (!file.exists()) return@withContext null
+            val record = SystemFileSystem.source(file.path).buffered().use { Json.decodeFromString<Record>(it.readString()) }
+            RememberedSubtitles(record.files.map { RememberedSubtitle(it.name, Base64.decode(it.content), it.offsetMillis) }, record.selectedName)
+        }
     }
 
     override suspend fun save(key: String, subtitles: RememberedSubtitles) = withContext(NonCancellable) {
-        writes.withLock {
+        access.withLock {
             withContext(Dispatchers.IO_) {
                 val name = filename(key)
                 directory.createDirectories()
