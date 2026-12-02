@@ -31,6 +31,13 @@ interface VlcPlayback {
 
 data class VlcTrack(val id: Int, val name: String)
 
+/** Cumulative native audio output warnings for one VLC library instance. */
+data class VlcAudioOutputEvents(
+    val underruns: Long = 0,
+    val flushes: Long = 0,
+    val silenceInsertions: Long = 0,
+)
+
 /** status: idle=0, opening=1, ready=2, ended=3, error=4. Unknown duration is zero. */
 data class VlcPlaybackSnapshot(
     val status: Int,
@@ -52,4 +59,5 @@ data class VlcPlaybackSnapshot(
     val selectedSubtitleTrack: Int,
     /** Direct native playback fact, independent of the last cached state event. */
     val nativePlaying: Boolean = false,
+    val audioOutputEvents: VlcAudioOutputEvents = VlcAudioOutputEvents(),
 )

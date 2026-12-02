@@ -11,6 +11,8 @@ package me.him188.ani.app.videoplayer.player
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.resume
 import kotlin.math.abs
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +26,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
+import me.him188.ani.app.platform.VlcAudioOutputEvents
 import me.him188.ani.app.platform.VlcPlayback
 import me.him188.ani.app.platform.VlcPlaybackSnapshot
 import me.him188.ani.app.platform.VlcTrack
@@ -69,6 +72,8 @@ class AniVlcMediampPlayer(
     private var polling: Job? = null
     private var appliedRate: Float? = null
     private var previousObservedRate: Float? = null
+    private var rateChangeTime: TimeMark? = null
+    private var previousAudioOutputEvents: VlcAudioOutputEvents? = null
     private val clock = TimeSource.Monotonic.markNow()
     private var previousReadBytes = -1L
     private var previousReadTime = 0L
@@ -148,6 +153,8 @@ class AniVlcMediampPlayer(
         polling?.cancel()
         this.session = session
         previousObservedRate = null
+        rateChangeTime = null
+        previousAudioOutputEvents = null
         previousReadBytes = -1
         downloadSpeed.value = NetworkStats.UNKNOWN_SPEED
         try {
@@ -245,6 +252,7 @@ class AniVlcMediampPlayer(
 
     override fun seekImpl(positionMillis: Long, seekGeneration: Int) {
         val owner = session ?: return
+        rateChangeTime = null
         impl.seekTo(positionMillis) {
             val snapshot = readNativeSnapshot()
             owner.notifySeekCompleted(seekGeneration, snapshot.positionMillis, snapshot.transport())
@@ -253,6 +261,7 @@ class AniVlcMediampPlayer(
 
     override fun setRateImpl(rate: Float) {
         if (appliedRate == rate) return
+        rateChangeTime = TimeSource.Monotonic.markNow()
         logger.info { "VLC rate requested=$rate buffering=${state.value.isBuffering}" }
         impl.setRate(rate)
         appliedRate = rate
@@ -263,6 +272,8 @@ class AniVlcMediampPlayer(
         polling?.cancel()
         polling = null
         appliedRate = null
+        rateChangeTime = null
+        previousAudioOutputEvents = null
         impl.stop()
         nativeSnapshot.value = null
         audio.update(emptyList(), -1)
@@ -277,6 +288,7 @@ class AniVlcMediampPlayer(
 
     private fun updateMetadata(snapshot: VlcPlaybackSnapshot) {
         nativeSnapshot.value = snapshot
+        recordPlaybackDiagnostics(snapshot)
         if (previousObservedRate != snapshot.rate) {
             previousObservedRate = snapshot.rate
             logger.info {
@@ -287,6 +299,30 @@ class AniVlcMediampPlayer(
         }
         audio.update(snapshot.audioTracks, snapshot.selectedAudioTrack)
         subtitles.update(snapshot.subtitleTracks, snapshot.selectedSubtitleTrack)
+    }
+
+    private fun recordPlaybackDiagnostics(snapshot: VlcPlaybackSnapshot) {
+        val elapsed = rateChangeTime?.elapsedNow()
+        if (elapsed != null && elapsed < 3.seconds) {
+            logger.info {
+                "VLC rate sample elapsedMillis=${elapsed.inWholeMilliseconds} position=${snapshot.positionMillis} " +
+                        "requested=$appliedRate reported=${snapshot.rate} buffering=${snapshot.buffering}"
+            }
+        } else {
+            rateChangeTime = null
+        }
+
+        val outputEvents = snapshot.audioOutputEvents
+        val previous = previousAudioOutputEvents
+        if (previous != null && outputEvents != previous) {
+            logger.info {
+                "VLC audio output underruns=${outputEvents.underruns - previous.underruns} " +
+                        "flushes=${outputEvents.flushes - previous.flushes} " +
+                        "silenceInsertions=${outputEvents.silenceInsertions - previous.silenceInsertions} " +
+                        "position=${snapshot.positionMillis} rate=${snapshot.rate}"
+            }
+        }
+        previousAudioOutputEvents = outputEvents
     }
 
     private fun updateDownloadSpeed(bytes: Long) {

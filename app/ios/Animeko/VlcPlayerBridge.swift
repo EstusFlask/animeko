@@ -15,7 +15,9 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer, VLCMediaPlayerDelegate {
         VLCLibrary.sharedEventsConfiguration = VLCEventsLegacyConfiguration()
     }()
     private static var retainedMediaKey: UInt8 = 0
+    private static let playbackCacheMilliseconds = 500
     private let library: VLCLibrary
+    private let audioOutputLog = VlcAudioOutputLog()
     private var player: VLCMediaPlayer
     private let container = VlcVideoView(frame: .zero)
     private var requestedPlay = false
@@ -41,13 +43,16 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer, VLCMediaPlayerDelegate {
     override init() {
         _ = Self.configureEvents
         let library = VLCLibrary(options: [
-            "--no-video-title-show", "--network-caching=1000", "--file-caching=1000",
+            "--no-video-title-show",
+            "--network-caching=\(Self.playbackCacheMilliseconds)",
+            "--file-caching=\(Self.playbackCacheMilliseconds)",
             "--clock-master=audio",
             "--audio-time-stretch", "--no-sub-autodetect-file"
         ])
         self.library = library
         player = VLCMediaPlayer(library: library)
         super.init()
+        library.loggers = [audioOutputLog]
         player.drawable = container.drawable
         container.isUserInteractionEnabled = false
         container.onLayout = { [weak self] in self?.updateVideoLayout() }
@@ -156,7 +161,8 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer, VLCMediaPlayerDelegate {
             subtitleTracks: subtitles,
             selectedAudioTrack: selectedTrack(audioTracks),
             selectedSubtitleTrack: selectedTrack(subtitleTracks),
-            nativePlaying: nativePlaying
+            nativePlaying: nativePlaying,
+            audioOutputEvents: audioOutputLog.snapshot()
         )
     }
 
@@ -327,7 +333,35 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer, VLCMediaPlayerDelegate {
 
     func mediaPlayerRateChanged(_ rate: Float) {
         guard source != nil else { return }
-        NSLog("Animeko VLC applied rate=%.2f requested=%.2f", rate, desiredRate)
+        NSLog("Animeko VLC reported rate=%.2f requested=%.2f", rate, desiredRate)
+    }
+}
+
+/// Count VLC audio output events used for playback diagnostics.
+private final class VlcAudioOutputLog: NSObject, VLCLogging {
+    var level: VLCLogLevel = .warning
+    private let lock = NSLock()
+    private var underruns: Int64 = 0
+    private var flushes: Int64 = 0
+    private var silenceInsertions: Int64 = 0
+
+    func handleMessage(_ message: String, logLevel: VLCLogLevel, context: VLCLogContext?) {
+        let underrun = message.hasPrefix("underrun of ")
+        let flush = message.hasPrefix("playback way too late") && message.hasSuffix("flushing buffers")
+        let silence = message.hasPrefix("playback way too early") && message.hasSuffix("playing silence")
+        guard underrun || flush || silence else { return }
+
+        lock.lock()
+        defer { lock.unlock() }
+        if underrun { underruns += 1 }
+        if flush { flushes += 1 }
+        if silence { silenceInsertions += 1 }
+    }
+
+    func snapshot() -> VlcAudioOutputEvents {
+        lock.lock()
+        defer { lock.unlock() }
+        return VlcAudioOutputEvents(underruns: underruns, flushes: flushes, silenceInsertions: silenceInsertions)
     }
 }
 
