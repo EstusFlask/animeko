@@ -201,17 +201,19 @@ def summarize(report):
         print(f"  Audio buffers played={audio['playedAudioBuffers']} lost={audio['lostAudioBuffers']}")
 
 
-def check_vlc_output(report, trace, audio_log):
-    frames = []
+def rendered_samples(trace, track):
     with trace.open() as events:
         for line in events:
             if not line.endswith("\n"):
                 break  # The native tracer can still be writing after the app saves its report.
             entry = json.loads(line)
             event = entry["Body"]
-            if event.get("mode") == "realtime" and event["id"].startswith("video/"):
-                frames.append((int(entry["Timestamp"]) / 1e9, int(event["pts"]) / 1e9, abs(int(event["drift"])) / 1e6))
-    frames.sort()
+            if event.get("mode") == "realtime" and event["id"].startswith(f"{track}/"):
+                yield int(entry["Timestamp"]) / 1e9, int(event["pts"]) / 1e9, abs(int(event["drift"])) / 1e6
+
+
+def check_vlc_output(report, trace, audio_log):
+    frames = sorted(rendered_samples(trace, "video"))
     times = [frame[0] for frame in frames]
     commands = report["requests"]
     transitions = []
@@ -243,6 +245,8 @@ def check_vlc_output(report, trace, audio_log):
     print(f"  Longest frame gap after each release: {release_gaps} ms", flush=True)
     if any(delay is None or delay > 850 for delay in transitions):
         raise RuntimeError("VLC did not render at the requested rates within 850 ms")
+    if any(gap > 125 for gap in release_gaps):
+        raise RuntimeError("VLC held a video frame for more than 125 ms when restoring normal speed")
 
     drift = sorted(frame[2] for frame in frames if frame[0] >= commands[0]["uptime"])
     p95_drift = drift[int(.95 * (len(drift) - 1))]
@@ -286,21 +290,20 @@ def main():
         uri = f"http://127.0.0.1:{server.server_port}/Videos/fixture/stream.mkv?static=true"
         run("xcrun", "simctl", "bootstatus", device, "-b")
         run("xcrun", "simctl", "install", device, app)
-        comparable = ("vlc-80ms", "vlc-tempo", "vlc-jitter", "vlc-keep-frames")
-        for mode in ("vlc-seek", "vlc-resume", "vlc", *comparable):
+        for mode in ("vlc-seek", "vlc-resume", "vlc", "avkit"):
             try:
                 print(f"\nRunning {mode}", flush=True)
                 report = run_probe(device, mode, output, uri if mode != "avkit" else None)
                 if mode in ("vlc-seek", "vlc-resume"):
                     print(report, flush=True)
+                    audio = list(rendered_samples(output / f"{mode}-native-clock.jsonl", "audio"))
+                    if not any(position >= 12 for _, position, _ in audio):
+                        raise RuntimeError("AudioUnit did not report rendering audio at the seek target")
                 else:
                     summarize(report)
                     if mode != "avkit":
                         check_vlc_output(report, output / f"{mode}-native-clock.jsonl", output / f"{mode}-native-audio.log")
             except (RuntimeError, OSError, subprocess.CalledProcessError) as error:
-                if mode in comparable:
-                    print(f"{mode}: {error}", flush=True)
-                    continue
                 failures.append(f"{mode}: {error}")
                 with (output / f"{mode}-system.log").open("w") as log:
                     try:
