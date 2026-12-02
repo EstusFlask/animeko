@@ -91,6 +91,7 @@ final class VlcRateProbe: UIResponder, UIApplicationDelegate {
     }
 
     private func startVlc(fixture: URL, view: UIView) {
+        VLCLibrary.sharedEventsConfiguration = VLCEventsLegacyConfiguration()
         let trace = documents.appendingPathComponent("native-clock.jsonl")
         let library = VLCLibrary(options: [
             "--no-video-title-show", "--file-caching=1000", "--network-caching=1000",

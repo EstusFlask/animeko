@@ -41,7 +41,7 @@ jobs:
   vlc-simulator-probe:
     name: iPad simulator VLC rate probe
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.vlc_simulator_probe && github.repository == 'EstusFlask/animeko' }}
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 20
     permissions:
       contents: read

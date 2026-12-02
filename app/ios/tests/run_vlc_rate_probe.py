@@ -91,7 +91,8 @@ def simulator():
     ]
     if not candidates:
         raise RuntimeError("No available iPad simulator runtime")
-    _, selected = max(candidates, key=lambda entry: (entry[1]["state"] == "Booted", entry[0]))
+    version, selected = max(candidates, key=lambda entry: (entry[0], entry[1]["state"] == "Booted"))
+    print(f"{selected['name']} simulator, iPadOS {'.'.join(map(str, version))}", flush=True)
     return selected["udid"], selected["state"] != "Booted"
 
 
