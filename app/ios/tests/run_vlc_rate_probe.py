@@ -2,12 +2,14 @@
 
 import argparse
 import hashlib
+import http.server
 import json
 import platform
 import plistlib
 import re
 import shutil
 import subprocess
+import threading
 import time
 import urllib.request
 import zipfile
@@ -16,6 +18,44 @@ from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
 BUNDLE_ID = "org.animeko.vlc-rate-probe"
+
+
+class RangeFixture(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def do_GET(self):
+        self.serve_fixture(send_body=True)
+
+    def do_HEAD(self):
+        self.serve_fixture(send_body=False)
+
+    def serve_fixture(self, send_body):
+        data = self.server.fixture
+        requested_range = self.headers.get("Range")
+        if requested_range:
+            match = re.fullmatch(r"bytes=(\d+)-(\d*)", requested_range)
+            if not match or int(match[1]) >= len(data):
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{len(data)}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            start = int(match[1])
+            end = min(int(match[2]), len(data) - 1) if match[2] else len(data) - 1
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
+        else:
+            start, end = 0, len(data) - 1
+            self.send_response(200)
+        self.send_header("Content-Type", "video/x-matroska")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end + 1 - start))
+        self.end_headers()
+        if send_body:
+            try:
+                self.wfile.write(data[start:end + 1])
+            except (BrokenPipeError, ConnectionResetError):
+                pass
 
 
 def run(*args, capture=False):
@@ -68,6 +108,7 @@ def make_app(work, framework):
         "LSRequiresIPhoneOS": True,
         "MinimumOSVersion": "16.0",
         "UIDeviceFamily": [1, 2],
+        "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
         "UIApplicationSceneManifest": {
             "UIApplicationSupportsMultipleScenes": False,
             "UISceneConfigurations": {
@@ -107,7 +148,7 @@ def simulator():
     return selected["udid"], selected["state"] != "Booted"
 
 
-def run_probe(device, mode, output):
+def run_probe(device, mode, output, uri):
     data = Path(run("xcrun", "simctl", "get_app_container", device, BUNDLE_ID, "data", capture=True))
     documents = data / "Documents"
     files = ["result.json", "error.txt", "native-audio.log", "native-clock.jsonl"]
@@ -116,7 +157,7 @@ def run_probe(device, mode, output):
     try:
         run("xcrun", "simctl", "launch", "--terminate-running-process",
             f"--stdout={output / f'{mode}-stdout.log'}", f"--stderr={output / f'{mode}-stderr.log'}",
-            device, BUNDLE_ID, f"--{mode}")
+            device, BUNDLE_ID, f"--{mode}", *([uri] if uri else []))
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
             if (documents / "error.txt").exists():
@@ -159,6 +200,9 @@ def summarize(report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("work_dir", type=Path)
+    parser.add_argument("--modes", nargs="+", default=[
+        "vlc", "vlc-audiounit", "vlc-monotonic", "vlc-audiounit-monotonic", "avkit",
+    ])
     args = parser.parse_args()
     work = args.work_dir.resolve()
     work.mkdir(parents=True, exist_ok=True)
@@ -166,15 +210,24 @@ def main():
     output.mkdir(exist_ok=True)
     device, boot = simulator()
     failures = []
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), RangeFixture)
+    server_thread = None
     try:
         if boot:
             run("xcrun", "simctl", "boot", device)
         app = make_app(work, framework_for_simulator(work))
+        fixture = work / "fixture.mkv"
+        run("ffmpeg", "-v", "error", "-y", "-i", app / "fixture.mp4", "-c", "copy", fixture)
+        server.fixture = fixture.read_bytes()
+        server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        server_thread.start()
+        uri = f"http://127.0.0.1:{server.server_port}/Videos/fixture/stream.mkv?static=true"
         run("xcrun", "simctl", "bootstatus", device, "-b")
         run("xcrun", "simctl", "install", device, app)
-        for mode in ("vlc", "avkit"):
+        for mode in args.modes:
             try:
-                summarize(run_probe(device, mode, output))
+                print(f"\nRunning {mode}", flush=True)
+                summarize(run_probe(device, mode, output, uri if mode != "avkit" else None))
             except (RuntimeError, subprocess.CalledProcessError) as error:
                 failures.append(f"{mode}: {error}")
                 with (output / f"{mode}-system.log").open("w") as log:
@@ -193,6 +246,10 @@ def main():
         if failures:
             raise RuntimeError("\n".join(failures))
     finally:
+        if server_thread is not None:
+            server.shutdown()
+            server_thread.join()
+        server.server_close()
         if boot:
             subprocess.run(["xcrun", "simctl", "shutdown", device], check=False)
 

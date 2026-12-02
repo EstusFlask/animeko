@@ -10,6 +10,7 @@ import VLCKit
 
 private struct RateChange: Codable {
     let elapsed: Double
+    let uptime: Double
     let rate: Float
 }
 
@@ -36,7 +37,8 @@ final class VlcRateProbe: UIResponder, UIApplicationDelegate {}
 @objc(VlcRateProbeScene)
 final class VlcRateProbeScene: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
-    private let useAVPlayer = CommandLine.arguments.contains("--avkit")
+    private let mode = CommandLine.arguments.dropFirst().first ?? "--vlc"
+    private var useAVPlayer: Bool { mode == "--avkit" }
     private var library: VLCLibrary?
     private var vlc: VLCMediaPlayer?
     private var media: VLCMedia?
@@ -79,7 +81,8 @@ final class VlcRateProbeScene: UIResponder, UIWindowSceneDelegate {
                 avLayer = layer
                 player.play()
             } else {
-                startVlc(fixture: fixture, view: host.view)
+                let source = CommandLine.arguments.dropFirst(2).first.flatMap { URL(string: $0) } ?? fixture
+                startVlc(fixture: source, view: host.view)
             }
             if av != nil || vlc != nil {
                 launchedAt = ProcessInfo.processInfo.systemUptime
@@ -95,20 +98,24 @@ final class VlcRateProbeScene: UIResponder, UIWindowSceneDelegate {
     private func startVlc(fixture: URL, view: UIView) {
         VLCLibrary.sharedEventsConfiguration = VLCEventsLegacyConfiguration()
         let trace = documents.appendingPathComponent("native-clock.jsonl")
-        let library = VLCLibrary(options: [
+        var options = [
             "--no-video-title-show", "--file-caching=1000", "--network-caching=1000",
-            "--clock-master=audio", "--audio-time-stretch", "--no-sub-autodetect-file",
+            "--clock-master=\(mode.contains("monotonic") ? "monotonic" : "audio")",
+            "--audio-time-stretch", "--no-sub-autodetect-file",
             "--tracer=json", "--json-tracer-file=\(trace.path)",
-        ])
+        ]
+        if mode.contains("audiounit") { options.append("--aout=audiounit_ios") }
+        let library = VLCLibrary(options: options)
         let log = documents.appendingPathComponent("native-audio.log")
         if FileManager.default.createFile(atPath: log.path, contents: nil),
            let handle = try? FileHandle(forWritingTo: log) {
             let logger = VLCFileLogger(fileHandle: handle)
-            logger.level = .warning
+            logger.level = .debug
             library.loggers = [logger]
         }
         let player = VLCMediaPlayer(library: library)
         player.drawable = view
+        player.timeChangeUpdateInterval = 0.05
         player.minimalTimePeriod = 50_000
         guard let media = VLCMedia(url: fixture) else {
             fail("VLCKit refused the fixture")
@@ -135,7 +142,7 @@ final class VlcRateProbeScene: UIResponder, UIWindowSceneDelegate {
         let elapsed = now - startedAt
         if nextRate < schedule.count && elapsed >= schedule[nextRate].0 {
             let target = schedule[nextRate].1
-            requests.append(RateChange(elapsed: elapsed, rate: target))
+            requests.append(RateChange(elapsed: elapsed, uptime: now, rate: target))
             av?.rate = target
             vlc?.rate = target
             nextRate += 1
