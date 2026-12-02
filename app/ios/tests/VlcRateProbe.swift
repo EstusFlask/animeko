@@ -39,8 +39,8 @@ final class VlcRateProbeScene: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
     private let useAVPlayer = CommandLine.arguments.contains("--avkit")
     private let transportMode = CommandLine.arguments.first { $0 == "--vlc-seek" || $0 == "--vlc-resume" }
-    private let rateMode = CommandLine.arguments.dropFirst().first
     private let seek = VlcSeek()
+    private let rateTransition = VlcRateTransition()
     private var didRequestSeek = false
     private var didCompleteSeek = false
     private var audioBeforeSeek: Int64 = 0
@@ -104,11 +104,9 @@ final class VlcRateProbeScene: UIResponder, UIWindowSceneDelegate {
     private func startVlc(fixture: URL, view: UIView) {
         VLCLibrary.sharedEventsConfiguration = VLCEventsLegacyConfiguration()
         let trace = documents.appendingPathComponent("native-clock.jsonl")
-        var options = VlcPlaybackOptions.originalMedia + [
+        let options = VlcPlaybackOptions.originalMedia + [
             "--tracer=json", "--json-tracer-file=\(trace.path)",
-            "--network-caching=100",
         ]
-        if rateMode == "--vlc-resample" { options.append("--no-audio-time-stretch") }
         let library = VLCLibrary(options: options)
         let log = documents.appendingPathComponent("native-audio.log")
         if FileManager.default.createFile(atPath: log.path, contents: nil),
@@ -151,9 +149,10 @@ final class VlcRateProbeScene: UIResponder, UIWindowSceneDelegate {
         let elapsed = now - startedAt
         if nextRate < schedule.count && elapsed >= schedule[nextRate].0 {
             let target = schedule[nextRate].1
+            let previousRate = requests.last?.rate ?? 1
             requests.append(RateChange(elapsed: elapsed, uptime: now, rate: target))
             av?.rate = target
-            if let vlc { setVlcRate(vlc, target: target) }
+            if let vlc { rateTransition.apply(target, previousRate: previousRate, player: vlc, shouldPlay: { true }) }
             nextRate += 1
         }
         let stats = media?.statistics
@@ -179,31 +178,6 @@ final class VlcRateProbeScene: UIResponder, UIWindowSceneDelegate {
             } catch {
                 fail("Could not write timing results: \(error)")
             }
-        }
-    }
-
-    private func setVlcRate(_ player: VLCMediaPlayer, target: Float) {
-        guard target == 1 else { player.rate = target; return }
-        if rateMode == "--vlc-pause-release" {
-            player.pause()
-            let deadline = ProcessInfo.processInfo.systemUptime + 0.15
-            let transition = Timer(timeInterval: 0.01, repeats: true) { [weak player] timer in
-                guard let player else { timer.invalidate(); return }
-                if player.state == .paused || ProcessInfo.processInfo.systemUptime >= deadline {
-                    timer.invalidate()
-                    player.rate = target
-                    player.play()
-                }
-            }
-            RunLoop.main.add(transition, forMode: .common)
-        } else if rateMode == "--vlc-seek-release" {
-            player.rate = target
-            seek.start(player: player, position: player.time.value?.int64Value ?? 0, shouldPlay: { true }, completion: {})
-        } else if rateMode == "--vlc-ramp-release" {
-            player.rate = 1.40
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak player] in player?.rate = target }
-        } else {
-            player.rate = target
         }
     }
 

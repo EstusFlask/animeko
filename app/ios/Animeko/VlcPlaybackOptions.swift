@@ -6,7 +6,7 @@
 enum VlcPlaybackOptions {
     // A short network preroll limits the old-rate audio already queued at each rate change.
     static let originalMedia = [
-        "--no-video-title-show", "--network-caching=80", "--file-caching=1000",
+        "--no-video-title-show", "--network-caching=100", "--file-caching=1000",
         "--aout=audiounit_ios",
         "--clock-master=audio", "--audio-time-stretch", "--no-sub-autodetect-file",
     ]
