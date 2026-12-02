@@ -32,8 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import io.github.vinceglb.filekit.dialogs.FileKitType
-import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
+import io.github.vinceglb.filekit.PlatformFile
 import io.github.vinceglb.filekit.name
 import io.github.vinceglb.filekit.readBytes
 import io.github.vinceglb.filekit.size
@@ -47,7 +46,6 @@ import me.him188.ani.app.data.network.OpenSubtitleFile
 import me.him188.ani.app.data.network.OpenSubtitlePage
 import me.him188.ani.app.data.network.OpenSubtitlesClient
 import me.him188.ani.app.data.network.OpenSubtitlesException
-import me.him188.ani.app.ui.foundation.LocalPlatform
 import me.him188.ani.app.ui.lang.Lang
 import me.him188.ani.app.ui.lang.external_subtitle_auth_error
 import me.him188.ani.app.ui.lang.external_subtitle_disabled
@@ -72,11 +70,16 @@ import me.him188.ani.app.ui.lang.external_subtitle_setup
 import me.him188.ani.app.ui.lang.external_subtitle_title
 import me.him188.ani.app.videoplayer.subtitle.ExternalSubtitleController
 import me.him188.ani.utils.coroutines.IO_
-import me.him188.ani.utils.platform.isIos
 import org.jetbrains.compose.resources.stringResource
 import org.openani.mediamp.MediampPlayer
 
 private val subtitleFileExtensions = listOf("srt", "vtt", "ass", "ssa")
+
+@Composable
+internal expect fun rememberSubtitleFilePicker(
+    extensions: List<String>,
+    onPicked: (file: PlatformFile, release: () -> Unit) -> Unit,
+): () -> Unit
 
 @Composable
 internal fun ExternalSubtitlesDialog(
@@ -102,9 +105,9 @@ internal fun ExternalSubtitlesDialog(
     var job by remember { mutableStateOf<Job?>(null) }
     DisposableEffect(media) { onDispose { job?.cancel() } }
 
-    fun runOperation(block: suspend () -> Unit) {
+    fun runOperation(block: suspend () -> Unit): Job {
         job?.cancel()
-        job = scope.launch {
+        return scope.launch {
             busy = true
             error = null
             try {
@@ -116,15 +119,17 @@ internal fun ExternalSubtitlesDialog(
             } finally {
                 busy = false
             }
-        }
+        }.also { job = it }
     }
 
     val pickerMedia = remember { mutableStateOf(media) }
-    // iOS file providers can report a generic content type for ASS and SSA files.
-    val pickerExtensions = if (LocalPlatform.current.isIos()) emptyList() else subtitleFileExtensions
-    val picker = rememberFilePickerLauncher(type = FileKitType.File(pickerExtensions)) { file ->
+    val launchPicker = rememberSubtitleFilePicker(subtitleFileExtensions) { file, release ->
         val target = pickerMedia.value
-        if (file != null && target != null) runOperation {
+        if (target == null) {
+            release()
+            return@rememberSubtitleFilePicker
+        }
+        runOperation {
             val name = file.name
             require(name.substringAfterLast('.', "").lowercase() in subtitleFileExtensions)
             val bytes = withContext(Dispatchers.IO_) {
@@ -132,7 +137,7 @@ internal fun ExternalSubtitlesDialog(
                 file.readBytes()
             }
             controller.select(name, bytes, target)
-        }
+        }.invokeOnCompletion { release() }
     }
     fun searchPage(page: Int) {
         val title = query.trim()
@@ -151,7 +156,7 @@ internal fun ExternalSubtitlesDialog(
             ) {
                 TextButton(
                     enabled = media != null && !busy,
-                    onClick = { pickerMedia.value = media; picker.launch() },
+                    onClick = { pickerMedia.value = media; launchPicker() },
                     modifier = Modifier.testTag("ImportLocalSubtitle"),
                 ) { Text(stringResource(Lang.external_subtitle_import)) }
                 Text(stringResource(Lang.external_subtitle_formats), style = MaterialTheme.typography.bodySmall)
