@@ -40,7 +40,6 @@ final class VlcRateProbeScene: UIResponder, UIWindowSceneDelegate {
     private let useAVPlayer = CommandLine.arguments.contains("--avkit")
     private let transportMode = CommandLine.arguments.first { $0 == "--vlc-seek" || $0 == "--vlc-resume" }
     private let seek = VlcSeek()
-    private let rateTransition = VlcRateTransition()
     private var didRequestSeek = false
     private var didCompleteSeek = false
     private var audioBeforeSeek: Int64 = 0
@@ -149,10 +148,9 @@ final class VlcRateProbeScene: UIResponder, UIWindowSceneDelegate {
         let elapsed = now - startedAt
         if nextRate < schedule.count && elapsed >= schedule[nextRate].0 {
             let target = schedule[nextRate].1
-            let previousRate = requests.last?.rate ?? 1
             requests.append(RateChange(elapsed: elapsed, uptime: now, rate: target))
             av?.rate = target
-            if let vlc { rateTransition.apply(target, previousRate: previousRate, player: vlc, shouldPlay: { true }) }
+            vlc?.rate = target
             nextRate += 1
         }
         let stats = media?.statistics

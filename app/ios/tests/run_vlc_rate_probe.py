@@ -128,7 +128,6 @@ def make_app(work, framework):
         "-target", f"{platform.machine()}-apple-ios16.0-simulator", "-sdk", sdk,
         "-F", frameworks, "-framework", "VLCKit", "-Xlinker", "-rpath", "-Xlinker", "@executable_path/Frameworks",
         TESTS.parent / "Animeko/VlcPlaybackOptions.swift", TESTS.parent / "Animeko/VlcSeek.swift",
-        TESTS.parent / "Animeko/VlcRateTransition.swift",
         TESTS / "VlcRateProbe.swift", "-o", app / "VlcRateProbe")
     run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
         "testsrc2=size=320x180:rate=24:duration=40", "-f", "lavfi", "-i",
@@ -274,6 +273,7 @@ def check_vlc_output(report, trace, audio_log):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("work_dir", type=Path)
+    parser.add_argument("--transport-only", action="store_true", help="Check audio after seeking and resuming.")
     args = parser.parse_args()
     work = args.work_dir.resolve()
     work.mkdir(parents=True, exist_ok=True)
@@ -295,7 +295,8 @@ def main():
         uri = f"http://127.0.0.1:{server.server_port}/Videos/fixture/stream.mkv?static=true"
         run("xcrun", "simctl", "bootstatus", device, "-b")
         run("xcrun", "simctl", "install", device, app)
-        for mode in ("vlc-seek", "vlc-resume", "vlc", "avkit"):
+        modes = ("vlc-seek", "vlc-resume") if args.transport_only else ("vlc-seek", "vlc-resume", "vlc", "avkit")
+        for mode in modes:
             try:
                 print(f"\nRunning {mode}", flush=True)
                 report = run_probe(device, mode, output, uri if mode != "avkit" else None)
