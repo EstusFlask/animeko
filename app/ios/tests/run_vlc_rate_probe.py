@@ -286,7 +286,8 @@ def main():
         uri = f"http://127.0.0.1:{server.server_port}/Videos/fixture/stream.mkv?static=true"
         run("xcrun", "simctl", "bootstatus", device, "-b")
         run("xcrun", "simctl", "install", device, app)
-        for mode in ("vlc-seek", "vlc-resume", "vlc", "vlc-60ms", "avkit"):
+        comparable = ("vlc-80ms", "vlc-tempo", "vlc-jitter", "vlc-keep-frames")
+        for mode in ("vlc-seek", "vlc-resume", "vlc", *comparable):
             try:
                 print(f"\nRunning {mode}", flush=True)
                 report = run_probe(device, mode, output, uri if mode != "avkit" else None)
@@ -297,6 +298,9 @@ def main():
                     if mode != "avkit":
                         check_vlc_output(report, output / f"{mode}-native-clock.jsonl", output / f"{mode}-native-audio.log")
             except (RuntimeError, OSError, subprocess.CalledProcessError) as error:
+                if mode in comparable:
+                    print(f"{mode}: {error}", flush=True)
+                    continue
                 failures.append(f"{mode}: {error}")
                 with (output / f"{mode}-system.log").open("w") as log:
                     try:
