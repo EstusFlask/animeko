@@ -42,7 +42,7 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer, VLCMediaPlayerDelegate {
         _ = Self.configureEvents
         let library = VLCLibrary(options: [
             "--no-video-title-show", "--network-caching=1000", "--file-caching=1000",
-            "--clock-master=input",
+            "--clock-master=audio",
             "--audio-time-stretch", "--no-sub-autodetect-file"
         ])
         self.library = library
