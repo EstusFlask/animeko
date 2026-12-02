@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		C10000000000000000000000 /* VlcPlayerBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000001; };
+		C10000000000000000000002 /* VlcPlaybackOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000003; };
 		0A3B5C1D2E3F4A5B6C7D8E90 /* MediampFFmpegKit.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0A3B5C1D2E3F4A5B6C7D8E91 /* MediampFFmpegKit.xcframework */; };
 		0A3B5C1D2E3F4A5B6C7D8E92 /* MediampFFmpegKit.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 0A3B5C1D2E3F4A5B6C7D8E91 /* MediampFFmpegKit.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		058557BB273AAA24004C7B11 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 058557BA273AAA24004C7B11 /* Assets.xcassets */; };
@@ -39,6 +40,7 @@
 
 /* Begin PBXFileReference section */
 		C10000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Animeko/VlcPlayerBridge.swift; sourceTree = SOURCE_ROOT; };
+		C10000000000000000000003 /* VlcPlaybackOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Animeko/VlcPlaybackOptions.swift; sourceTree = SOURCE_ROOT; };
 		0A3B5C1D2E3F4A5B6C7D8E91 /* MediampFFmpegKit.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = Frameworks/MediampFFmpegKit.xcframework; sourceTree = SOURCE_ROOT; };
 		058557BA273AAA24004C7B11 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		058557D8273AAEEB004C7B11 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
@@ -91,6 +93,7 @@
 			isa = PBXGroup;
 			children = (
 				C10000000000000000000001,
+				C10000000000000000000003 /* VlcPlaybackOptions.swift */,
 				E10000000000000000000000,
 				E10000000000000000000001,
 				E10000000000000000000002,
@@ -271,6 +274,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				C10000000000000000000000 /* VlcPlayerBridge.swift in Sources */,
+				C10000000000000000000002 /* VlcPlaybackOptions.swift in Sources */,
 				E20000000000000000000000,
 				E20000000000000000000001,
 				2152FB042600AC8F00CF470E /* iOSApp.swift in Sources */,

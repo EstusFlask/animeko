@@ -1,6 +1,7 @@
 """Run the rate sequence on an iOS Simulator with the app's pinned VLCKit."""
 
 import argparse
+from bisect import bisect_left
 import hashlib
 import http.server
 import json
@@ -34,14 +35,14 @@ class RangeFixture(http.server.BaseHTTPRequestHandler):
         requested_range = self.headers.get("Range")
         if requested_range:
             match = re.fullmatch(r"bytes=(\d+)-(\d*)", requested_range)
-            if not match or int(match[1]) >= len(data):
+            start = int(match[1]) if match else len(data)
+            end = min(int(match[2]), len(data) - 1) if match and match[2] else len(data) - 1
+            if start > end:
                 self.send_response(416)
                 self.send_header("Content-Range", f"bytes */{len(data)}")
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-            start = int(match[1])
-            end = min(int(match[2]), len(data) - 1) if match[2] else len(data) - 1
             self.send_response(206)
             self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
         else:
@@ -50,6 +51,8 @@ class RangeFixture(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", "video/x-matroska")
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(end + 1 - start))
+        self.send_header("Connection", "close")
+        self.close_connection = True
         self.end_headers()
         if send_body:
             try:
@@ -124,7 +127,7 @@ def make_app(work, framework):
     run("xcrun", "--sdk", "iphonesimulator", "swiftc", "-parse-as-library",
         "-target", f"{platform.machine()}-apple-ios16.0-simulator", "-sdk", sdk,
         "-F", frameworks, "-framework", "VLCKit", "-Xlinker", "-rpath", "-Xlinker", "@executable_path/Frameworks",
-        TESTS / "VlcRateProbe.swift", "-o", app / "VlcRateProbe")
+        TESTS.parent / "Animeko/VlcPlaybackOptions.swift", TESTS / "VlcRateProbe.swift", "-o", app / "VlcRateProbe")
     run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
         "testsrc2=size=320x180:rate=24:duration=40", "-f", "lavfi", "-i",
         "sine=frequency=463:sample_rate=48000:duration=40", "-c:v", "libx264", "-g", "48",
@@ -197,12 +200,41 @@ def summarize(report):
         print(f"  Audio buffers played={audio['playedAudioBuffers']} lost={audio['lostAudioBuffers']}")
 
 
+def rendered_video_transitions(report, trace):
+    frames = []
+    with trace.open() as events:
+        for line in events:
+            if not line.endswith("\n"):
+                break  # The native tracer can still be writing after the app saves its report.
+            entry = json.loads(line)
+            event = entry["Body"]
+            if event.get("mode") == "realtime" and event["id"].startswith("video/"):
+                frames.append((int(entry["Timestamp"]) / 1e9, int(event["pts"]) / 1e9))
+    frames.sort()
+    times = [time for time, _ in frames]
+    commands = report["requests"]
+    transitions = []
+    for i, command in enumerate(commands):
+        start = command["uptime"]
+        end = commands[i + 1]["uptime"] if i + 1 < len(commands) else start + 2
+        left = bisect_left(times, start)
+        stop = bisect_left(times, end)
+        for j in range(left, stop):
+            k = bisect_left(times, times[j] + .25, j + 1, stop)
+            if k == stop or times[k] - times[j] > .35 or k - j < 4:
+                continue
+            pace = (frames[k][1] - frames[j][1]) / (times[k] - times[j])
+            if abs(pace - command["rate"]) <= .22:
+                transitions.append(round((times[k] - start) * 1000))
+                break
+        else:
+            transitions.append(None)
+    return transitions
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("work_dir", type=Path)
-    parser.add_argument("--modes", nargs="+", default=[
-        "vlc", "vlc-audiounit", "vlc-monotonic", "vlc-audiounit-monotonic", "avkit",
-    ])
     args = parser.parse_args()
     work = args.work_dir.resolve()
     work.mkdir(parents=True, exist_ok=True)
@@ -224,10 +256,17 @@ def main():
         uri = f"http://127.0.0.1:{server.server_port}/Videos/fixture/stream.mkv?static=true"
         run("xcrun", "simctl", "bootstatus", device, "-b")
         run("xcrun", "simctl", "install", device, app)
-        for mode in args.modes:
+        for mode in (
+            "vlc-audiounit-audio-500", "vlc-audiounit-audio-250", "vlc-audiounit-audio-100",
+            "vlc-avsample-audio-250", "vlc-audiounit-input-250", "vlc-avsample-input-250",
+        ):
             try:
                 print(f"\nRunning {mode}", flush=True)
-                summarize(run_probe(device, mode, output, uri if mode != "avkit" else None))
+                report = run_probe(device, mode, output, uri if mode != "avkit" else None)
+                summarize(report)
+                if mode != "avkit":
+                    transitions = rendered_video_transitions(report, output / f"{mode}-native-clock.jsonl")
+                    print(f"  Rendered video, ms to first 250 ms window: {transitions}", flush=True)
             except (RuntimeError, subprocess.CalledProcessError) as error:
                 failures.append(f"{mode}: {error}")
                 with (output / f"{mode}-system.log").open("w") as log:

@@ -98,13 +98,14 @@ final class VlcRateProbeScene: UIResponder, UIWindowSceneDelegate {
     private func startVlc(fixture: URL, view: UIView) {
         VLCLibrary.sharedEventsConfiguration = VLCEventsLegacyConfiguration()
         let trace = documents.appendingPathComponent("native-clock.jsonl")
-        var options = [
-            "--no-video-title-show", "--file-caching=1000", "--network-caching=1000",
-            "--clock-master=\(mode.contains("monotonic") ? "monotonic" : "audio")",
-            "--audio-time-stretch", "--no-sub-autodetect-file",
+        var options = VlcPlaybackOptions.originalMedia + [
             "--tracer=json", "--json-tracer-file=\(trace.path)",
         ]
-        if mode.contains("audiounit") { options.append("--aout=audiounit_ios") }
+        if mode != "--vlc" {
+            let settings = mode.split(separator: "-")
+            options += ["--clock-master=\(settings[2])", "--network-caching=\(settings[3])"]
+            if settings[1] == "audiounit" { options.append("--aout=audiounit_ios") }
+        }
         let library = VLCLibrary(options: options)
         let log = documents.appendingPathComponent("native-audio.log")
         if FileManager.default.createFile(atPath: log.path, contents: nil),
