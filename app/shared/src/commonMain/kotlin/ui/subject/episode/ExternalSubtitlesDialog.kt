@@ -70,10 +70,13 @@ import me.him188.ani.app.ui.lang.external_subtitle_setup
 import me.him188.ani.app.ui.lang.external_subtitle_title
 import me.him188.ani.app.videoplayer.subtitle.ExternalSubtitleController
 import me.him188.ani.utils.coroutines.IO_
+import me.him188.ani.utils.logging.logger
+import me.him188.ani.utils.logging.warn
 import org.jetbrains.compose.resources.stringResource
 import org.openani.mediamp.MediampPlayer
 
 private val subtitleFileExtensions = listOf("srt", "vtt", "ass", "ssa")
+private val subtitleLogger = logger("ExternalSubtitles")
 
 @Composable
 internal expect fun rememberSubtitleFilePicker(
@@ -105,7 +108,7 @@ internal fun ExternalSubtitlesDialog(
     var job by remember { mutableStateOf<Job?>(null) }
     DisposableEffect(media) { onDispose { job?.cancel() } }
 
-    fun runOperation(block: suspend () -> Unit): Job {
+    fun runOperation(operation: String, block: suspend () -> Unit): Job {
         job?.cancel()
         return scope.launch {
             busy = true
@@ -116,6 +119,7 @@ internal fun ExternalSubtitlesDialog(
                 throw e
             } catch (e: Exception) {
                 error = (e as? OpenSubtitlesException)?.status ?: -1
+                subtitleLogger.warn { "Subtitle $operation failed: type=${e::class.simpleName}, status=$error" }
             } finally {
                 busy = false
             }
@@ -129,7 +133,7 @@ internal fun ExternalSubtitlesDialog(
             release()
             return@rememberSubtitleFilePicker
         }
-        runOperation {
+        runOperation("import") {
             val name = file.name
             require(name.substringAfterLast('.', "").lowercase() in subtitleFileExtensions)
             val bytes = withContext(Dispatchers.IO_) {
@@ -143,7 +147,7 @@ internal fun ExternalSubtitlesDialog(
         val title = query.trim()
         val ep = episode.toIntOrNull()
         val seasonNumber = season.toIntOrNull()
-        runOperation { result = search(title, ep, seasonNumber, page) }
+        runOperation("search") { result = search(title, ep, seasonNumber, page) }
     }
 
     AlertDialog(
@@ -164,8 +168,8 @@ internal fun ExternalSubtitlesDialog(
                     Text(it.name, maxLines = 2)
                     TextButton(onClick = { controller.clear() }) { Text(stringResource(Lang.external_subtitle_off)) }
                     Row {
-                        TextButton(onClick = { controller.offsetMillis.value = (offset - 100).coerceAtLeast(-600_000) }) { Text(stringResource(Lang.external_subtitle_earlier)) }
-                        TextButton(onClick = { controller.offsetMillis.value = (offset + 100).coerceAtMost(600_000) }) { Text(stringResource(Lang.external_subtitle_later)) }
+                        TextButton(onClick = { controller.setOffsetMillis(offset - 100) }) { Text(stringResource(Lang.external_subtitle_earlier)) }
+                        TextButton(onClick = { controller.setOffsetMillis(offset + 100) }) { Text(stringResource(Lang.external_subtitle_later)) }
                     }
                     Text(stringResource(Lang.external_subtitle_offset, (offset / 1000.0).toString()))
                 }
@@ -216,9 +220,16 @@ internal fun ExternalSubtitlesDialog(
                                 enabled = !busy && media != null && settings.isConfigured,
                                 onClick = {
                                     val target = media ?: return@TextButton
-                                    runOperation {
+                                    runOperation("download") {
                                         val bytes = download(file)
-                                        controller.select(file.name, bytes, target)
+                                        try {
+                                            controller.select(file.name, bytes, target)
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            subtitleLogger.warn { "Downloaded subtitle parsing failed: bytes=${bytes.size}, type=${e::class.simpleName}" }
+                                            throw e
+                                        }
                                     }
                                 },
                             ) {
