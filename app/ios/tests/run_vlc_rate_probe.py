@@ -127,7 +127,8 @@ def make_app(work, framework):
     run("xcrun", "--sdk", "iphonesimulator", "swiftc", "-parse-as-library",
         "-target", f"{platform.machine()}-apple-ios16.0-simulator", "-sdk", sdk,
         "-F", frameworks, "-framework", "VLCKit", "-Xlinker", "-rpath", "-Xlinker", "@executable_path/Frameworks",
-        TESTS.parent / "Animeko/VlcPlaybackOptions.swift", TESTS / "VlcRateProbe.swift", "-o", app / "VlcRateProbe")
+        TESTS.parent / "Animeko/VlcPlaybackOptions.swift", TESTS.parent / "Animeko/VlcSeek.swift",
+        TESTS / "VlcRateProbe.swift", "-o", app / "VlcRateProbe")
     run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
         "testsrc2=size=320x180:rate=24:duration=40", "-f", "lavfi", "-i",
         "sine=frequency=463:sample_rate=48000:duration=40", "-c:v", "libx264", "-g", "48",
@@ -230,6 +231,16 @@ def check_vlc_output(report, trace, audio_log):
         else:
             transitions.append(None)
     print(f"  Rendered video, ms to first 250 ms window: {transitions}", flush=True)
+    release_gaps = []
+    for command in commands:
+        if command["rate"] != 1:
+            continue
+        release = command["uptime"]
+        left = max(0, bisect_left(times, release) - 1)
+        right = min(len(times), bisect_left(times, release + .65) + 1)
+        intervals = [times[i + 1] - times[i] for i in range(left, right - 1)]
+        release_gaps.append(round(max(intervals, default=0) * 1000))
+    print(f"  Longest frame gap after each release: {release_gaps} ms", flush=True)
     if any(delay is None or delay > 850 for delay in transitions):
         raise RuntimeError("VLC did not render at the requested rates within 850 ms")
 
@@ -275,13 +286,16 @@ def main():
         uri = f"http://127.0.0.1:{server.server_port}/Videos/fixture/stream.mkv?static=true"
         run("xcrun", "simctl", "bootstatus", device, "-b")
         run("xcrun", "simctl", "install", device, app)
-        for mode in ("vlc", "avkit"):
+        for mode in ("vlc-seek", "vlc-resume", "vlc", "vlc-60ms", "avkit"):
             try:
                 print(f"\nRunning {mode}", flush=True)
                 report = run_probe(device, mode, output, uri if mode != "avkit" else None)
-                summarize(report)
-                if mode == "vlc":
-                    check_vlc_output(report, output / "vlc-native-clock.jsonl", output / "vlc-native-audio.log")
+                if mode in ("vlc-seek", "vlc-resume"):
+                    print(report, flush=True)
+                else:
+                    summarize(report)
+                    if mode != "avkit":
+                        check_vlc_output(report, output / f"{mode}-native-clock.jsonl", output / f"{mode}-native-audio.log")
             except (RuntimeError, OSError, subprocess.CalledProcessError) as error:
                 failures.append(f"{mode}: {error}")
                 with (output / f"{mode}-system.log").open("w") as log:

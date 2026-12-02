@@ -29,8 +29,7 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer, VLCMediaPlayerDelegate {
     private var muted = false
     private var aspect = 0
     private var trackIds: [String: Int32] = [:]
-    private var pendingSeek: (() -> Void)?
-    private var seekTimer: Timer?
+    private let seek = VlcSeek()
     private var observers: [NSObjectProtocol] = []
     private var source: (uri: String, headers: [String: String])?
     private var sourceMedia: VLCMedia?
@@ -160,21 +159,22 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer, VLCMediaPlayerDelegate {
     }
 
     func play() {
-        guard !closed, source != nil, !requestedPlay else { return }
+        guard !closed, source != nil else { return }
+        guard !requestedPlay || (ready && !player.isPlaying) else { return }
         requestedPlay = true
-        player.play()
+        if !seek.isPending { player.play() }
         NSLog("Animeko VLC play rate=%.2f position=%lld", player.rate, player.time.value?.int64Value ?? 0)
     }
 
     func pause() {
         guard !closed, source != nil, requestedPlay else { return }
         requestedPlay = false
-        player.pause()
+        if !seek.isPending { player.pause() }
         NSLog("Animeko VLC pause rate=%.2f position=%lld", player.rate, player.time.value?.int64Value ?? 0)
     }
 
     func stop() {
-        finishSeek()
+        seek.cancel()
         requestedPlay = false
         ready = false
         buffering = false
@@ -198,9 +198,7 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer, VLCMediaPlayerDelegate {
     }
 
     func seekTo(positionMillis: Int64, completion: @escaping () -> Void) {
-        finishSeek()
         guard !closed, source != nil else { completion(); return }
-        var issued = false
         if ready && player.state == .stopped && !player.isPlaying, let currentSource = source {
             let intent = requestedPlay
             let rate = desiredRate
@@ -209,34 +207,9 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer, VLCMediaPlayerDelegate {
             setRate(rate: rate)
             requestedPlay = intent
         }
-        pendingSeek = completion
-        let started = Date()
-        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            if !issued && self.player.isSeekable {
-                self.player.time = VLCTime(number: NSNumber(value: positionMillis))
-                issued = true
-            }
-            let elapsed = Date().timeIntervalSince(started)
-            let position = self.player.time.value?.int64Value ?? 0
-            let reached = issued && elapsed >= 0.15 && abs(position - positionMillis) <= 1500
-            if self.player.state == .error || elapsed >= 5 || reached {
-                NSLog("Animeko VLC seek target=%lld actual=%lld elapsed=%.2f issued=%d",
-                      positionMillis, position, elapsed, issued ? 1 : 0)
-                if reached && self.requestedPlay && self.player.state == .paused { self.player.play() }
-                self.finishSeek()
-            }
-        }
-        seekTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
-    }
-
-    private func finishSeek() {
-        seekTimer?.invalidate()
-        seekTimer = nil
-        let completion = pendingSeek
-        pendingSeek = nil
-        completion?()
+        seek.start(player: player, position: positionMillis, shouldPlay: { [weak self] in
+            self?.requestedPlay == true
+        }, completion: completion)
     }
 
     func setRate(rate: Float) {

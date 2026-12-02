@@ -38,6 +38,12 @@ final class VlcRateProbe: UIResponder, UIApplicationDelegate {}
 final class VlcRateProbeScene: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
     private let useAVPlayer = CommandLine.arguments.contains("--avkit")
+    private let transportMode = CommandLine.arguments.first { $0 == "--vlc-seek" || $0 == "--vlc-resume" }
+    private let seek = VlcSeek()
+    private var didRequestSeek = false
+    private var didCompleteSeek = false
+    private var audioBeforeSeek: Int64 = 0
+    private var seekInitiatedAt: Double?
     private var library: VLCLibrary?
     private var vlc: VLCMediaPlayer?
     private var media: VLCMedia?
@@ -97,9 +103,10 @@ final class VlcRateProbeScene: UIResponder, UIWindowSceneDelegate {
     private func startVlc(fixture: URL, view: UIView) {
         VLCLibrary.sharedEventsConfiguration = VLCEventsLegacyConfiguration()
         let trace = documents.appendingPathComponent("native-clock.jsonl")
-        let options = VlcPlaybackOptions.originalMedia + [
+        var options = VlcPlaybackOptions.originalMedia + [
             "--tracer=json", "--json-tracer-file=\(trace.path)",
         ]
+        if CommandLine.arguments.contains("--vlc-60ms") { options.append("--network-caching=60") }
         let library = VLCLibrary(options: options)
         let log = documents.appendingPathComponent("native-audio.log")
         if FileManager.default.createFile(atPath: log.path, contents: nil),
@@ -119,6 +126,7 @@ final class VlcRateProbeScene: UIResponder, UIWindowSceneDelegate {
         self.library = library
         self.media = media
         vlc = player
+        if transportMode == "--vlc-resume" { media.addOption(":start-paused") }
         player.media = media
         player.play()
     }
@@ -126,6 +134,10 @@ final class VlcRateProbeScene: UIResponder, UIWindowSceneDelegate {
     private func recordSample() {
         let now = ProcessInfo.processInfo.systemUptime
         let position = av?.currentTime().seconds ?? ((vlc?.time.value?.doubleValue ?? 0) / 1000)
+        if let transportMode, let vlc, let media {
+            checkTransport(vlc, media: media, resume: transportMode == "--vlc-resume", position: position, now: now)
+            return
+        }
         if startedAt == nil {
             if position.isFinite && position >= 0.3 {
                 startedAt = now
@@ -165,6 +177,31 @@ final class VlcRateProbeScene: UIResponder, UIWindowSceneDelegate {
             } catch {
                 fail("Could not write timing results: \(error)")
             }
+        }
+    }
+
+    private func checkTransport(_ player: VLCMediaPlayer, media: VLCMedia, resume: Bool, position: Double, now: Double) {
+        if !didRequestSeek && (resume || position >= 0.5) {
+            didRequestSeek = true
+            seekInitiatedAt = now
+            audioBeforeSeek = Int64(clamping: media.statistics?.playedAudioBuffers ?? 0)
+            seek.start(player: player, position: 12_000, shouldPlay: { !resume }) { [weak self, weak player] in
+                self?.didCompleteSeek = true
+                if resume { player?.play() }
+            }
+        }
+        let audioBuffers = Int64(clamping: media.statistics?.playedAudioBuffers ?? 0) - audioBeforeSeek
+        if didCompleteSeek && position >= 13 && player.isPlaying && audioBuffers >= 15 {
+            timer?.invalidate()
+            do {
+                let result = ["position": position, "audioBuffers": Double(audioBuffers), "secondsSinceSeek": now - (seekInitiatedAt ?? now)]
+                try JSONEncoder().encode(result).write(to: documents.appendingPathComponent("result.json"), options: .atomic)
+                player.stop()
+            } catch {
+                fail("Could not write transport results: \(error)")
+            }
+        } else if now - launchedAt > 20 {
+            fail("Transport did not resume after seek at \(position)s, audio buffers=\(audioBuffers), completed=\(didCompleteSeek)")
         }
     }
 
