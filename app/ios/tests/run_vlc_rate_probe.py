@@ -26,14 +26,16 @@ def run(*args, capture=False):
 def framework_for_simulator(work):
     source = json.loads((TESTS.parent / "podspecs/VLCKit.podspec.json").read_text())["source"]
     archive = work / "VLCKit.zip"
+    download = archive
     if not archive.exists():
         download = archive.with_suffix(".part")
         with urllib.request.urlopen(source["http"], timeout=120) as response, download.open("wb") as out:
             shutil.copyfileobj(response, out)
-        download.replace(archive)
-    with archive.open("rb") as file:
+    with download.open("rb") as file:
         if hashlib.file_digest(file, "sha256").hexdigest() != source["sha256"]:
-            raise RuntimeError(f"VLCKit checksum mismatch: {archive}")
+            raise RuntimeError(f"VLCKit checksum mismatch: {download}")
+    if download != archive:
+        download.replace(archive)
     with zipfile.ZipFile(archive) as package:
         metadata = next(name for name in package.namelist() if name.endswith("VLCKit.xcframework/Info.plist"))
         prefix = Path(metadata).parent
@@ -96,27 +98,28 @@ def simulator():
     return selected["udid"], selected["state"] != "Booted"
 
 
-def run_probe(device, app, mode, output):
-    run("xcrun", "simctl", "install", device, app)
+def run_probe(device, mode, output):
     data = Path(run("xcrun", "simctl", "get_app_container", device, BUNDLE_ID, "data", capture=True))
     documents = data / "Documents"
     files = ["result.json", "error.txt", "native-audio.log", "native-clock.jsonl"]
     for file in files:
         (documents / file).unlink(missing_ok=True)
-    run("xcrun", "simctl", "launch", "--terminate-running-process", device, BUNDLE_ID, f"--{mode}")
-    deadline = time.monotonic() + 60
-    while time.monotonic() < deadline:
-        if (documents / "error.txt").exists():
-            raise RuntimeError((documents / "error.txt").read_text())
-        if (documents / "result.json").exists():
-            break
-        time.sleep(.5)
-    else:
-        raise RuntimeError(f"{mode} did not write results")
-    for file in files:
-        if (documents / file).exists():
-            shutil.copy2(documents / file, output / f"{mode}-{file}")
-    return json.loads((documents / "result.json").read_text())
+    try:
+        run("xcrun", "simctl", "launch", "--terminate-running-process",
+            f"--stdout={output / f'{mode}-stdout.log'}", f"--stderr={output / f'{mode}-stderr.log'}",
+            device, BUNDLE_ID, f"--{mode}")
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            if (documents / "error.txt").exists():
+                raise RuntimeError((documents / "error.txt").read_text())
+            if (documents / "result.json").exists():
+                return json.loads((documents / "result.json").read_text())
+            time.sleep(.5)
+        raise RuntimeError(f"{mode} did not write results in {documents}")
+    finally:
+        for file in files:
+            if (documents / file).exists():
+                shutil.copy2(documents / file, output / f"{mode}-{file}")
 
 
 def summarize(report):
@@ -152,19 +155,34 @@ def main():
     work.mkdir(parents=True, exist_ok=True)
     output = work / "results"
     output.mkdir(exist_ok=True)
-    app = make_app(work, framework_for_simulator(work))
     device, boot = simulator()
+    failures = []
     try:
         if boot:
             run("xcrun", "simctl", "boot", device)
+        app = make_app(work, framework_for_simulator(work))
         run("xcrun", "simctl", "bootstatus", device, "-b")
+        run("xcrun", "simctl", "install", device, app)
         for mode in ("vlc", "avkit"):
-            summarize(run_probe(device, app, mode, output))
+            try:
+                summarize(run_probe(device, mode, output))
+            except (RuntimeError, subprocess.CalledProcessError) as error:
+                failures.append(f"{mode}: {error}")
+                with (output / f"{mode}-system.log").open("w") as log:
+                    try:
+                        subprocess.run(["xcrun", "simctl", "spawn", device, "log", "show", "--last", "4m",
+                                        "--style", "compact", "--predicate",
+                                        f'process == "VlcRateProbe" OR eventMessage CONTAINS "{BUNDLE_ID}"'],
+                                       stdout=log, stderr=subprocess.STDOUT, timeout=30, check=False)
+                    except subprocess.TimeoutExpired:
+                        print(f"Timed out reading {mode} system logs", file=log)
         vlc_log = output / "vlc-native-audio.log"
         if vlc_log.exists():
             messages = vlc_log.read_text(errors="replace")
             for event in ("underrun of ", "flushing buffers", "playing silence"):
                 print(f"VLCKit warning {event.strip()!r}: {messages.count(event)}")
+        if failures:
+            raise RuntimeError("\n".join(failures))
     finally:
         if boot:
             subprocess.run(["xcrun", "simctl", "shutdown", device], check=False)

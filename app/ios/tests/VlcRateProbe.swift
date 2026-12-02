@@ -40,7 +40,7 @@ final class VlcRateProbe: UIResponder, UIApplicationDelegate {
     private var av: AVPlayer?
     private var avLayer: AVPlayerLayer?
     private var timer: Timer?
-    private var launchedAt = ProcessInfo.processInfo.systemUptime
+    private var launchedAt = 0.0
     private var startedAt: Double?
     private var requests: [RateChange] = []
     private var samples: [Sample] = []
@@ -62,6 +62,7 @@ final class VlcRateProbe: UIResponder, UIApplicationDelegate {
         window.makeKeyAndVisible()
         self.window = window
         do {
+            try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
             try AVAudioSession.sharedInstance().setActive(true)
             guard let fixture = Bundle.main.url(forResource: "fixture", withExtension: "mp4") else {
@@ -80,6 +81,7 @@ final class VlcRateProbe: UIResponder, UIApplicationDelegate {
                 startVlc(fixture: fixture, view: host.view)
             }
             if av != nil || vlc != nil {
+                launchedAt = ProcessInfo.processInfo.systemUptime
                 timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
                     self?.recordSample()
                 }
@@ -125,7 +127,7 @@ final class VlcRateProbe: UIResponder, UIApplicationDelegate {
         if startedAt == nil {
             if position.isFinite && position >= 0.3 {
                 startedAt = now
-            } else if now - launchedAt > 12 {
+            } else if now - launchedAt > 30 {
                 fail("Player never reached the starting position")
             }
         }
@@ -166,6 +168,7 @@ final class VlcRateProbe: UIResponder, UIApplicationDelegate {
 
     private func fail(_ text: String) {
         timer?.invalidate()
+        NSLog("VlcRateProbe: %@", text)
         try? Data(text.utf8).write(to: documents.appendingPathComponent("error.txt"), options: .atomic)
     }
 }

@@ -49,7 +49,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.source_ref || github.ref }}
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: vlc-cache
         with:
           path: ${{ runner.temp }}/vlc-rate-probe/VLCKit.zip
           key: vlc-probe-${{ hashFiles('app/ios/podspecs/VLCKit.podspec.json') }}
@@ -57,6 +58,11 @@ jobs:
         run: |
           command -v ffmpeg >/dev/null || brew install ffmpeg
           python3 app/ios/tests/run_vlc_rate_probe.py "$RUNNER_TEMP/vlc-rate-probe"
+      - uses: actions/cache/save@v4
+        if: ${{ always() && steps.vlc-cache.outputs.cache-hit != 'true' }}
+        with:
+          path: ${{ runner.temp }}/vlc-rate-probe/VLCKit.zip
+          key: ${{ steps.vlc-cache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
