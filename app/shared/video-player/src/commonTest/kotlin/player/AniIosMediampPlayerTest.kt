@@ -144,6 +144,32 @@ class AniIosMediampPlayerTest {
     }
 
     @Test
+    fun `repeated long presses restore the chosen speed while native rate reports lag`() = playerTest { players ->
+        val native = FakeVlcPlayback()
+        val player = AniVlcMediampPlayer(native, backgroundScope.coroutineContext)
+        players += player
+        player.setMediaData(UriMediaData("https://emby.test/video.mkv"), true, 0)
+        val speed = player.features[PlaybackSpeed]!!
+        speed.set(1.3f)
+        native.reportRateImmediately = false
+        val skip = PlayerFastSkipState(speed, GestureIndicatorState(), 2.5f).fastSkipState
+
+        val first = skip.startSkipping(SkipDirection.FORWARD)
+        skip.stopSkipping(first)
+        val second = skip.startSkipping(SkipDirection.FORWARD)
+        assertEquals(2.5f, speed.value)
+        assertEquals(1.3f, native.observed.rate)
+
+        native.observed = native.observed.copy(rate = 2.5f)
+        advanceTimeBy(250)
+        runCurrent()
+        skip.stopSkipping(second)
+
+        assertEquals(listOf(1.3f, 2.5f, 1.3f, 2.5f, 1.3f), native.rates)
+        assertEquals(1.3f, speed.value)
+    }
+
+    @Test
     fun `long press restores native speed immediately while playback is buffering`() = playerTest { players ->
         val native = FakeVlcPlayback()
         val player = AniVlcMediampPlayer(native, backgroundScope.coroutineContext)
@@ -446,6 +472,7 @@ class AniIosMediampPlayerTest {
 }
 
 private class FakeVlcPlayback : VlcPlayback {
+    var reportRateImmediately = true
     var readyOnOpen = true
     var applyStartPosition = true
     var trimDurationAtStart = false
@@ -482,7 +509,10 @@ private class FakeVlcPlayback : VlcPlayback {
             completion()
         }
     }
-    override fun setRate(rate: Float) { rates += rate; observed = observed.copy(rate = rate) }
+    override fun setRate(rate: Float) {
+        rates += rate
+        if (reportRateImmediately) observed = observed.copy(rate = rate)
+    }
     override fun setVolume(volume: Float, muted: Boolean) {}
     override fun setAspectRatio(mode: Int) {}
     override fun selectAudioTrack(id: Int) {}

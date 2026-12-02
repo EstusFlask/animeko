@@ -15,7 +15,6 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer, VLCMediaPlayerDelegate {
         VLCLibrary.sharedEventsConfiguration = VLCEventsLegacyConfiguration()
     }()
     private static var retainedMediaKey: UInt8 = 0
-    private static let playbackCacheMilliseconds = 500
     private let library: VLCLibrary
     private let audioOutputLog = VlcAudioOutputLog()
     private var player: VLCMediaPlayer
@@ -43,9 +42,7 @@ final class VlcPlayerBridge: NSObject, ISwiftVlcPlayer, VLCMediaPlayerDelegate {
     override init() {
         _ = Self.configureEvents
         let library = VLCLibrary(options: [
-            "--no-video-title-show",
-            "--network-caching=\(Self.playbackCacheMilliseconds)",
-            "--file-caching=\(Self.playbackCacheMilliseconds)",
+            "--no-video-title-show", "--network-caching=1000", "--file-caching=1000",
             "--clock-master=audio",
             "--audio-time-stretch", "--no-sub-autodetect-file"
         ])

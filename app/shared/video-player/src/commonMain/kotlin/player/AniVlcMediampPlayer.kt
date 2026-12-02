@@ -11,8 +11,8 @@ package me.him188.ani.app.videoplayer.player
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.resume
 import kotlin.math.abs
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -72,7 +72,7 @@ class AniVlcMediampPlayer(
     private var polling: Job? = null
     private var appliedRate: Float? = null
     private var previousObservedRate: Float? = null
-    private var rateChangeTime: TimeMark? = null
+    private var rateChangeTime: Duration? = null
     private var previousAudioOutputEvents: VlcAudioOutputEvents? = null
     private val clock = TimeSource.Monotonic.markNow()
     private var previousReadBytes = -1L
@@ -261,8 +261,11 @@ class AniVlcMediampPlayer(
 
     override fun setRateImpl(rate: Float) {
         if (appliedRate == rate) return
-        rateChangeTime = TimeSource.Monotonic.markNow()
-        logger.info { "VLC rate requested=$rate buffering=${state.value.isBuffering}" }
+        val now = clock.elapsedNow()
+        rateChangeTime = now
+        logger.info {
+            "VLC rate requested=$rate clockMillis=${now.inWholeMilliseconds} buffering=${state.value.isBuffering}"
+        }
         impl.setRate(rate)
         appliedRate = rate
     }
@@ -302,10 +305,12 @@ class AniVlcMediampPlayer(
     }
 
     private fun recordPlaybackDiagnostics(snapshot: VlcPlaybackSnapshot) {
-        val elapsed = rateChangeTime?.elapsedNow()
+        val now = clock.elapsedNow()
+        val elapsed = rateChangeTime?.let { now - it }
         if (elapsed != null && elapsed < 3.seconds) {
             logger.info {
-                "VLC rate sample elapsedMillis=${elapsed.inWholeMilliseconds} position=${snapshot.positionMillis} " +
+                "VLC rate sample clockMillis=${now.inWholeMilliseconds} " +
+                        "elapsedMillis=${elapsed.inWholeMilliseconds} position=${snapshot.positionMillis} " +
                         "requested=$appliedRate reported=${snapshot.rate} buffering=${snapshot.buffering}"
             }
         } else {
@@ -319,7 +324,7 @@ class AniVlcMediampPlayer(
                 "VLC audio output underruns=${outputEvents.underruns - previous.underruns} " +
                         "flushes=${outputEvents.flushes - previous.flushes} " +
                         "silenceInsertions=${outputEvents.silenceInsertions - previous.silenceInsertions} " +
-                        "position=${snapshot.positionMillis} rate=${snapshot.rate}"
+                        "clockMillis=${now.inWholeMilliseconds} position=${snapshot.positionMillis} rate=${snapshot.rate}"
             }
         }
         previousAudioOutputEvents = outputEvents

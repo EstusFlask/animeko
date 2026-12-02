@@ -21,21 +21,51 @@ on:
         required: false
         default: true
         type: boolean
+      vlc_simulator_probe:
+        description: Compare repeated rate changes in VLCKit and AVPlayer on an iPad simulator
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
 
 concurrency:
-  group: ios-livecontainer-release
+  group: ${{ inputs.vlc_simulator_probe && 'ios-vlc-simulator-probe' || 'ios-livecontainer-release' }}
   cancel-in-progress: false
 
 env:
   JBR_URL: https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-osx-x64-b1163.116.tar.gz
 
 jobs:
+  vlc-simulator-probe:
+    name: iPad simulator VLC rate probe
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.vlc_simulator_probe && github.repository == 'EstusFlask/animeko' }}
+    runs-on: macos-15
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vlc-rate-probe/VLCKit.zip
+          key: vlc-probe-${{ hashFiles('app/ios/podspecs/VLCKit.podspec.json') }}
+      - name: Run rate changes on the iPad simulator
+        run: |
+          command -v ffmpeg >/dev/null || brew install ffmpeg
+          python3 app/ios/tests/run_vlc_rate_probe.py "$RUNNER_TEMP/vlc-rate-probe"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vlc-rate-probe
+          path: ${{ runner.temp }}/vlc-rate-probe/results/
+
   ipa:
     name: Release IPA and LiveContainer source
-    if: ${{ github.repository == 'EstusFlask/animeko' }}
+    if: ${{ github.repository == 'EstusFlask/animeko' && !inputs.vlc_simulator_probe }}
     runs-on: macos-15-intel
     timeout-minutes: 300
     defaults:
