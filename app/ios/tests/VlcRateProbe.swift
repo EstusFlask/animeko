@@ -37,8 +37,7 @@ final class VlcRateProbe: UIResponder, UIApplicationDelegate {}
 @objc(VlcRateProbeScene)
 final class VlcRateProbeScene: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
-    private let mode = CommandLine.arguments.dropFirst().first ?? "--vlc"
-    private var useAVPlayer: Bool { mode == "--avkit" }
+    private let useAVPlayer = CommandLine.arguments.contains("--avkit")
     private var library: VLCLibrary?
     private var vlc: VLCMediaPlayer?
     private var media: VLCMedia?
@@ -98,14 +97,9 @@ final class VlcRateProbeScene: UIResponder, UIWindowSceneDelegate {
     private func startVlc(fixture: URL, view: UIView) {
         VLCLibrary.sharedEventsConfiguration = VLCEventsLegacyConfiguration()
         let trace = documents.appendingPathComponent("native-clock.jsonl")
-        var options = VlcPlaybackOptions.originalMedia + [
+        let options = VlcPlaybackOptions.originalMedia + [
             "--tracer=json", "--json-tracer-file=\(trace.path)",
         ]
-        if mode != "--vlc" {
-            let settings = mode.split(separator: "-")
-            options += ["--clock-master=\(settings[2])", "--network-caching=\(settings[3])"]
-            if settings[1] == "audiounit" { options.append("--aout=audiounit_ios") }
-        }
         let library = VLCLibrary(options: options)
         let log = documents.appendingPathComponent("native-audio.log")
         if FileManager.default.createFile(atPath: log.path, contents: nil),

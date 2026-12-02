@@ -200,7 +200,7 @@ def summarize(report):
         print(f"  Audio buffers played={audio['playedAudioBuffers']} lost={audio['lostAudioBuffers']}")
 
 
-def rendered_video_transitions(report, trace):
+def check_vlc_output(report, trace, audio_log):
     frames = []
     with trace.open() as events:
         for line in events:
@@ -209,9 +209,9 @@ def rendered_video_transitions(report, trace):
             entry = json.loads(line)
             event = entry["Body"]
             if event.get("mode") == "realtime" and event["id"].startswith("video/"):
-                frames.append((int(entry["Timestamp"]) / 1e9, int(event["pts"]) / 1e9))
+                frames.append((int(entry["Timestamp"]) / 1e9, int(event["pts"]) / 1e9, abs(int(event["drift"])) / 1e6))
     frames.sort()
-    times = [time for time, _ in frames]
+    times = [frame[0] for frame in frames]
     commands = report["requests"]
     transitions = []
     for i, command in enumerate(commands):
@@ -229,7 +229,26 @@ def rendered_video_transitions(report, trace):
                 break
         else:
             transitions.append(None)
-    return transitions
+    print(f"  Rendered video, ms to first 250 ms window: {transitions}", flush=True)
+    if any(delay is None or delay > 850 for delay in transitions):
+        raise RuntimeError("VLC did not render at the requested rates within 850 ms")
+
+    drift = sorted(frame[2] for frame in frames if frame[0] >= commands[0]["uptime"])
+    p95_drift = drift[int(.95 * (len(drift) - 1))]
+    print(f"  Video drift from the audio clock (p95): {p95_drift:.1f} ms", flush=True)
+    if p95_drift > 100:
+        raise RuntimeError("VLC video drifted from the audio clock by more than 100 ms at p95")
+
+    log = audio_log.read_text(errors="replace")
+    if 'using audio output module "audiounit_ios"' not in log:
+        raise RuntimeError("VLC did not open the AudioUnit output")
+    if "using clock source: 'audio'" not in log:
+        raise RuntimeError("VLC did not use the audio clock")
+    events = ("underrun of ", "flushing buffers", "playing silence")
+    glitches = {event.strip(): log.count(event) for event in events if event in log}
+    lost_buffers = report["samples"][-1]["lostAudioBuffers"]
+    if glitches or lost_buffers:
+        raise RuntimeError(f"VLC reported audio interruptions: {glitches}, lost buffers={lost_buffers}")
 
 
 def main():
@@ -256,18 +275,14 @@ def main():
         uri = f"http://127.0.0.1:{server.server_port}/Videos/fixture/stream.mkv?static=true"
         run("xcrun", "simctl", "bootstatus", device, "-b")
         run("xcrun", "simctl", "install", device, app)
-        for mode in (
-            "vlc-audiounit-audio-500", "vlc-audiounit-audio-250", "vlc-audiounit-audio-100",
-            "vlc-avsample-audio-250", "vlc-audiounit-input-250", "vlc-avsample-input-250",
-        ):
+        for mode in ("vlc", "avkit"):
             try:
                 print(f"\nRunning {mode}", flush=True)
                 report = run_probe(device, mode, output, uri if mode != "avkit" else None)
                 summarize(report)
-                if mode != "avkit":
-                    transitions = rendered_video_transitions(report, output / f"{mode}-native-clock.jsonl")
-                    print(f"  Rendered video, ms to first 250 ms window: {transitions}", flush=True)
-            except (RuntimeError, subprocess.CalledProcessError) as error:
+                if mode == "vlc":
+                    check_vlc_output(report, output / "vlc-native-clock.jsonl", output / "vlc-native-audio.log")
+            except (RuntimeError, OSError, subprocess.CalledProcessError) as error:
                 failures.append(f"{mode}: {error}")
                 with (output / f"{mode}-system.log").open("w") as log:
                     try:
@@ -277,11 +292,6 @@ def main():
                                        stdout=log, stderr=subprocess.STDOUT, timeout=30, check=False)
                     except subprocess.TimeoutExpired:
                         print(f"Timed out reading {mode} system logs", file=log)
-        vlc_log = output / "vlc-native-audio.log"
-        if vlc_log.exists():
-            messages = vlc_log.read_text(errors="replace")
-            for event in ("underrun of ", "flushing buffers", "playing silence"):
-                print(f"VLCKit warning {event.strip()!r}: {messages.count(event)}")
         if failures:
             raise RuntimeError("\n".join(failures))
     finally:
