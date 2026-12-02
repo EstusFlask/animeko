@@ -31,7 +31,10 @@ private struct Report: Codable {
 }
 
 @main
-final class VlcRateProbe: UIResponder, UIApplicationDelegate {
+final class VlcRateProbe: UIResponder, UIApplicationDelegate {}
+
+@objc(VlcRateProbeScene)
+final class VlcRateProbeScene: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
     private let useAVPlayer = CommandLine.arguments.contains("--avkit")
     private var library: VLCLibrary?
@@ -51,13 +54,11 @@ final class VlcRateProbe: UIResponder, UIApplicationDelegate {
     ]
     private let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
 
-    func application(
-        _ application: UIApplication,
-        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
-    ) -> Bool {
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let windowScene = scene as? UIWindowScene else { return }
         let host = UIViewController()
         host.view.backgroundColor = .black
-        let window = UIWindow(frame: UIScreen.main.bounds)
+        let window = UIWindow(windowScene: windowScene)
         window.rootViewController = host
         window.makeKeyAndVisible()
         self.window = window
@@ -67,7 +68,7 @@ final class VlcRateProbe: UIResponder, UIApplicationDelegate {
             try AVAudioSession.sharedInstance().setActive(true)
             guard let fixture = Bundle.main.url(forResource: "fixture", withExtension: "mp4") else {
                 fail("Fixture missing from the app bundle")
-                return true
+                return
             }
             if useAVPlayer {
                 let player = AVPlayer(url: fixture)
@@ -87,9 +88,8 @@ final class VlcRateProbe: UIResponder, UIApplicationDelegate {
                 }
             }
         } catch {
-            fail("Audio session setup failed: \(error)")
+            fail("Playback probe setup failed: \(error)")
         }
-        return true
     }
 
     private func startVlc(fixture: URL, view: UIView) {

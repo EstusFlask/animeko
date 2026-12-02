@@ -68,6 +68,15 @@ def make_app(work, framework):
         "LSRequiresIPhoneOS": True,
         "MinimumOSVersion": "16.0",
         "UIDeviceFamily": [1, 2],
+        "UIApplicationSceneManifest": {
+            "UIApplicationSupportsMultipleScenes": False,
+            "UISceneConfigurations": {
+                "UIWindowSceneSessionRoleApplication": [{
+                    "UISceneConfigurationName": "Rate Probe",
+                    "UISceneDelegateClassName": "VlcRateProbeScene",
+                }],
+            },
+        },
         "UILaunchScreen": {},
     }))
     sdk = run("xcrun", "--sdk", "iphonesimulator", "--show-sdk-path", capture=True)
