@@ -253,19 +253,6 @@ jobs:
               summary.write(notes)
           PY
 
-      - uses: actions/upload-artifact@v4
-        if: ${{ always() && hashFiles('app/ios/build/archives/release/Animeko.ipa') != '' }}
-        with:
-          name: Animeko-${{ env.APP_VERSION }}
-          path: |
-            app/ios/build/archives/release/Animeko.ipa
-            dist/ios-release.json
-            dist/SHA256SUMS
-            dist/release-notes.md
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
-
       - name: Publish Release
         if: ${{ github.event_name == 'push' || inputs.publish_release }}
         env:
@@ -289,8 +276,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/livecontainer_source.py --repository "$GITHUB_REPOSITORY" --publish
 
+      - name: Upload IPA artifact
+        if: ${{ always() && hashFiles('app/ios/build/archives/release/Animeko.ipa') != '' }}
+        continue-on-error: ${{ github.event_name == 'push' || inputs.publish_release }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Animeko-${{ env.APP_VERSION }}
+          path: |
+            app/ios/build/archives/release/Animeko.ipa
+            dist/ios-release.json
+            dist/SHA256SUMS
+            dist/release-notes.md
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
       - name: Upload build diagnostics
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: ios-livecontainer-release-diagnostics
