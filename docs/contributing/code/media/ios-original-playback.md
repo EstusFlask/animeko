@@ -49,7 +49,8 @@ VLCKit 排队回调持有播放器期间，其媒体描述符与 Objective-C use
 原文件优先使用 `AVSampleBufferAudioRenderer` 输出，播放器在暂停和恢复时调整渲染时间轴。AudioUnit 是备用输出模块。
 音频时钟驱动视频和字幕。网络预缓冲为 100 毫秒，以限制倍速切换时排队的旧倍率音频；
 本地文件的播放缓存为 1000 毫秒。HTTP 原字节读取按下游需求进行。
-音频缓冲、时钟和系统音频会话的暂停恢复由 VLC 4 管理。
+VLC 4 管理音频缓冲和系统音频会话。iOS 发布使用的 VLCKit 每 50 毫秒报告一次 Apple 音频输出时钟，
+让视频在倍率切换后及时跟上音频渲染位置。
 VLC 负责原生内封字幕、外挂字幕、音轨选择和字幕延迟。字幕延迟随输入准备和暂停恢复应用。
 原生字符串轨道标识映射为会话内整数，轨道列表变化不改变已有标识；输入字节计数使用 64 位。
 此验证后端没有接入 AVPlayerLayer 画中画、AVKit 画质增强或应用文字覆盖层的简繁转换与高级外观。
@@ -62,10 +63,11 @@ VLC 负责原生内封字幕、外挂字幕、音轨选择和字幕延迟。字�
 
 ## 构建与验证
 
-宿主 Podfile 使用仓库内的 VLCKit podspec 包装，固定 VideoLAN 的 VLC 4 开发构建
-`VLCKit-4.0-20261109-1916.zip` 与 SHA256；包装版本为 `4.0.0.20261109`。
-归档 URL 与校验值取自 [官方 Package.swift 的固定提交](https://github.com/videolan/vlckit/blob/e596c1935260207d8e5d5c5ff91989576d2381dc/Package.swift)。
-CI 的依赖准备脚本将其加入与 ONNX Runtime、Sentry 共用的本地 spec 仓库。
+发布和模拟器 CI 通过 `app/ios/scripts/build_vlckit.sh` 从固定的 VideoLAN 源码构建 VLCKit。
+脚本应用 VLC 的跳转和暂停时钟修复，以及 iOS 音频时钟报告间隔。模拟器探针与 IPA 构建使用同一归档，
+CI 校验 IPA 中的 VLCKit 二进制 UUID 与归档中的设备二进制一致。
+依赖准备脚本可以通过 `--vlckit-archive` 将这个归档加入与 ONNX Runtime、Sentry 共用的本地 spec 仓库。
+未传入归档时，podspec 指向 VideoLAN 固定的 VLC 4 开发构建 `VLCKit-4.0-20261109-1916.zip`。
 Swift 桥接文件属于 Xcode Sources，Kotlin 只依赖平台协议，不在 Kotlin/Native 侧直接链接 libVLC。
 Swift 模块为 `VLCKit`；桥接 API 以该归档中的头文件为准。
 这是 CDCI 真机验证使用的开发运行库，原生兼容性和音画同步需要对应 IPA 的设备证据。
@@ -79,7 +81,8 @@ API 来源标记与下载隔离，以及认证中继的 Range 和跨源重定向
 多次长按并松手后继续正常播放，确认口型与声音没有持续偏移，并检查弱网下的重缓冲。
 将源站持续读取、播放器缓冲和实际播放分别比较，避免以瞬时速度替代播放效果。
 
-独立模拟器验证使用 `app/ios/tests/run_vlc_rate_probe.py`、应用的原文件播放选项及 iOS 发布所用的 VLCKit 归档。
+独立模拟器验证使用 `app/ios/tests/run_vlc_rate_probe.py` 和应用的原文件播放选项。
+通过 `VLC_PROBE_ARCHIVE` 指定 iOS 发布所用的 VLCKit 归档。
 VLCKit 从支持 HTTP Range 的 Emby 形态端点读取合成 MKV，AVPlayer 播放同一素材的 MP4。两者在同一个 iPad 模拟器中
 执行相同的 1×／2.5× 切换序列，覆盖单次和紧接着重复切换。VLCKit 检查已渲染视频帧的时间戳、松手后的最大帧间隔、
 视频相对音频时钟的偏差，以及原生音频输出的欠载、补静音、异常清空和缓冲丢失。跳转与续播检查原生音频输出在目标位置之后的渲染记录。

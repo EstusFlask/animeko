@@ -5,6 +5,7 @@ from bisect import bisect_left
 import hashlib
 import http.server
 import json
+import os
 import platform
 import plistlib
 import re
@@ -68,15 +69,17 @@ def run(*args, capture=False):
 
 def framework_for_simulator(work):
     source = json.loads((TESTS.parent / "podspecs/VLCKit.podspec.json").read_text())["source"]
-    archive = work / "VLCKit.zip"
+    supplied_archive = os.environ.get("VLC_PROBE_ARCHIVE")
+    archive = Path(supplied_archive) if supplied_archive else work / "VLCKit.zip"
     download = archive
-    if not archive.exists():
+    if not supplied_archive and not archive.exists():
         download = archive.with_suffix(".part")
         with urllib.request.urlopen(source["http"], timeout=120) as response, download.open("wb") as out:
             shutil.copyfileobj(response, out)
-    with download.open("rb") as file:
-        if hashlib.file_digest(file, "sha256").hexdigest() != source["sha256"]:
-            raise RuntimeError(f"VLCKit checksum mismatch: {download}")
+    if not supplied_archive:
+        with download.open("rb") as file:
+            if hashlib.file_digest(file, "sha256").hexdigest() != source["sha256"]:
+                raise RuntimeError(f"VLCKit checksum mismatch: {download}")
     if download != archive:
         download.replace(archive)
     with zipfile.ZipFile(archive) as package:

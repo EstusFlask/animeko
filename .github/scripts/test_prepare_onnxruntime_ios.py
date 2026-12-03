@@ -126,6 +126,25 @@ class PrepareOnnxruntimeIosTests(unittest.TestCase):
         self.root = alias
         self.assert_prepared_specs_clone_and_archive_contents()
 
+    def test_uses_the_built_vlckit_archive_for_the_ios_pod(self):
+        self.package_fixture()
+        vlckit = self.root / "VLCKit.zip"
+        with zipfile.ZipFile(vlckit, "w") as archive:
+            library = {
+                "LibraryIdentifier": "ios-arm64",
+                "LibraryPath": "VLCKit.framework",
+                "SupportedArchitectures": ["arm64"],
+                "SupportedPlatform": "ios",
+            }
+            archive.writestr("VLCKit.xcframework/Info.plist", plistlib.dumps({"AvailableLibraries": [library]}))
+            archive.writestr("VLCKit.xcframework/ios-arm64/VLCKit.framework/VLCKit", b"Mach-O fixture")
+        repo = module.prepare_specs(self.package, self.source, self.root / "prepared", vlckit_archive=vlckit)
+        spec = json.loads((repo / "Specs/VLCKit" / module.VLC_VERSION / "VLCKit.podspec.json").read_text())
+        self.assertEqual(
+            {"http": vlckit.as_uri(), "sha256": hashlib.sha256(vlckit.read_bytes()).hexdigest()},
+            spec["source"],
+        )
+
     def test_rejects_modified_sentry_podspec(self):
         self.package_fixture()
         podspecs = self.root / "podspecs"
