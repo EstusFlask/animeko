@@ -41,9 +41,9 @@ internal class OriginalFilePlaybackPreparer(
         val directHeaders = directOriginalHeaders(data)
         if (directHeaders != null) {
             if (directHeaders == data.headers) return PlatformMediaPlayback(data)
-            return PlatformMediaPlayback(UriMediaData(
-                data.uri, data.title, directHeaders, data.extraFiles, onClose = { data.close() }, options = data.options,
-            ))
+            return PlatformMediaPlayback(UriMediaData(data.uri, directHeaders, data.extraFiles, data.options)) {
+                data.close()
+            }
         }
         val server = serverFactory.create()
         val client = try { clientFactory() } catch (failure: Throwable) {

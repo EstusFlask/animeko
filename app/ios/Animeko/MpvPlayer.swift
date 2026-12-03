@@ -78,7 +78,7 @@ final class MpvPlayer {
             ("vo", "gpu-next"), ("gpu-api", "vulkan"), ("gpu-context", "moltenvk"),
             ("hwdec", "auto-safe"), ("ao", "audiounit"), ("hr-seek", "yes"),
             ("cache", "yes"), ("demuxer-max-bytes", "32MiB"), ("demuxer-max-back-bytes", "32MiB"),
-            ("pause", playWhenReady ? "no" : "yes"), ("idle", "yes"),
+            ("pause", playWhenReady ? "no" : "yes"), ("idle", "yes"), ("keep-open", "yes"),
         ]
         guard mpv_set_option(handle, "wid", MPV_FORMAT_INT64, &windowID) >= 0,
               options.allSatisfy({ mpv_set_option_string(handle, $0.0, $0.1) >= 0 }),
@@ -93,7 +93,7 @@ final class MpvPlayer {
         try? audio.setActive(true)
         setVolume(volume, muted: muted)
         setAspectRatio(aspect)
-        for property in ["pause", "paused-for-cache"] {
+        for property in ["pause", "paused-for-cache", "eof-reached"] {
             mpv_observe_property(handle, 0, property, MPV_FORMAT_FLAG)
         }
         for property in ["time-pos", "duration", "speed"] {
@@ -286,6 +286,12 @@ final class MpvPlayer {
         switch String(cString: name) {
         case "pause": state.paused = data.load(as: Int32.self) != 0
         case "paused-for-cache": state.buffering = data.load(as: Int32.self) != 0
+        case "eof-reached":
+            if data.load(as: Int32.self) != 0 {
+                if state.status == .ready { state.status = .ended }
+            } else if state.status == .ended {
+                state.status = .ready
+            }
         case "time-pos": state.position = data.load(as: Double.self)
         case "duration": state.duration = data.load(as: Double.self)
         case "speed": state.speed = data.load(as: Double.self)

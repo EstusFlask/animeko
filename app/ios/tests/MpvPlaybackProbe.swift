@@ -60,22 +60,28 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
                 self.player.state.tracks.contains { $0.type == "sub" && $0.selected && $0.name.contains("probe") }
                     || self.player.state.tracks.filter { $0.type == "sub" }.count >= 2
             }
+            let audio = player.state.tracks.filter { $0.type == "audio" }
+            if let alternate = audio.first(where: { !$0.selected }), let original = audio.first(where: \.selected) {
+                player.selectAudio(alternate.id)
+                try await waitFor("Selecting a second audio track") {
+                    self.player.state.tracks.contains { $0.type == "audio" && $0.id == alternate.id && $0.selected }
+                }
+                player.selectAudio(original.id)
+                try await waitFor("Restoring the original audio track") {
+                    self.player.state.tracks.contains { $0.type == "audio" && $0.id == original.id && $0.selected }
+                }
+            } else {
+                throw ProbeFailure("No active audio track")
+            }
+            if fixture.isFileURL { try await Task.sleep(nanoseconds: 2_200_000_000) }
 
-            var speedChanges = [Double]()
+            var fastResponse = [Int]()
+            var normalResponse = [Int]()
             for _ in 0..<3 {
-                let entered = ProcessInfo.processInfo.systemUptime
                 player.setSpeed(2.5)
-                try await waitFor("Entering fast playback", seconds: 2) {
-                    self.player.state.speed == 2.5
-                }
-                let pace = try await measurePace()
-                guard pace > 1.85 else { throw ProbeFailure("Fast playback pace was \(pace)") }
-                speedChanges.append(ProcessInfo.processInfo.systemUptime - entered)
+                fastResponse.append(try await waitForPace(2.5))
                 player.setSpeed(1)
-                try await waitFor("Returning to normal speed", seconds: 2) {
-                    self.player.state.speed == 1
-                }
-                try await Task.sleep(nanoseconds: 180_000_000)
+                normalResponse.append(try await waitForPace(1))
             }
             for _ in 0..<4 {
                 player.setSpeed(2.5)
@@ -83,11 +89,10 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
                 player.setSpeed(1)
                 try await Task.sleep(nanoseconds: 180_000_000)
             }
-            let normalPace = try await measurePace()
-            guard (0.7...1.4).contains(normalPace) else {
-                throw ProbeFailure("Normal playback pace after repeated switches was \(normalPace)")
-            }
+            normalResponse.append(try await waitForPace(1))
+            if fixture.isFileURL { try await Task.sleep(nanoseconds: 2_200_000_000) }
             var sought = false
+            player.seek(to: 16_000) {}
             player.seek(to: 20_000) { sought = true }
             try await waitFor("Continuing playback after dragging") {
                 sought && !self.player.state.paused && self.player.state.position >= 20.35
@@ -96,9 +101,10 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
             let result: [String: Any] = [
                 "position": player.state.position, "duration": player.state.duration,
                 "width": player.state.width, "height": player.state.height,
-                "normalPace": normalPace, "fastPaceSampleSeconds": speedChanges,
-                "audioTracks": player.state.tracks.filter { $0.type == "audio" }.count,
+                "fastStartMillis": fastResponse, "normalStartMillis": normalResponse,
+                "audioTracks": audio.count,
                 "subtitleTracks": player.state.tracks.filter { $0.type == "sub" }.count,
+                "droppedFrames": player.state.droppedFrames,
             ]
             let data = try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])
             try data.write(to: documents.appendingPathComponent("result.json"), options: .atomic)
@@ -110,11 +116,25 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
     }
 
     @MainActor
-    private func measurePace() async throws -> Double {
+    private func waitForPace(_ target: Double) async throws -> Int {
         let start = ProcessInfo.processInfo.systemUptime
-        let position = player.state.position
-        try await Task.sleep(nanoseconds: 600_000_000)
-        return (player.state.position - position) / (ProcessInfo.processInfo.systemUptime - start)
+        var samples = [(time: Double, position: Double)]()
+        while ProcessInfo.processInfo.systemUptime - start < 1.4 {
+            let now = ProcessInfo.processInfo.systemUptime
+            let position = player.state.position
+            samples.append((now, position))
+            if let left = samples.last(where: { now - $0.time >= 0.32 }),
+               player.state.speed == target,
+               abs((position - left.position) / (now - left.time) - target) <= 0.28 {
+                let response = Int(((left.time - start) * 1000).rounded())
+                guard response <= 800 else {
+                    throw ProbeFailure("Playback took \(response) ms to reach \(target)x")
+                }
+                return response
+            }
+            try await Task.sleep(nanoseconds: 30_000_000)
+        }
+        throw ProbeFailure("Playback did not reach \(target)x")
     }
 
     @MainActor

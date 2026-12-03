@@ -78,7 +78,7 @@ class AniIosMediampPlayerTest {
 
     @Test
     fun `buffering at high speed retains play intent and completes the actual seek`() = playerTest { players ->
-        val native = FakeMpvPlayback()
+        val native = FakeMpvPlayback().apply { deferSeeks = true }
         val player = AniMpvMediampPlayer(native, backgroundScope.coroutineContext)
         players += player
         player.setMediaData(UriMediaData("https://emby.test/video.mkv"), true, 0)
@@ -117,7 +117,7 @@ class AniIosMediampPlayerTest {
     @Test
     fun `seek completion from a replaced file cannot change the web position`() = playerTest { players ->
         val web = AniMpvMediampPlayer(FakeMpvPlayback(), backgroundScope.coroutineContext)
-        val fileNative = FakeMpvPlayback()
+        val fileNative = FakeMpvPlayback().apply { deferSeeks = true }
         val file = AniMpvMediampPlayer(fileNative, backgroundScope.coroutineContext)
         val router = AniIosMediampPlayer(web, { file }, backgroundScope.coroutineContext)
         players += router
@@ -150,7 +150,7 @@ class AniIosMediampPlayerTest {
 
     @Test
     fun `resume plays after reaching the saved position`() = playerTest { players ->
-        val native = FakeMpvPlayback()
+        val native = FakeMpvPlayback().apply { deferSeeks = true }
         val player = AniMpvMediampPlayer(native, backgroundScope.coroutineContext)
         players += player
         val opening = async { player.setMediaData(UriMediaData("https://emby.test/video.mkv"), true, 600_000) }
@@ -178,6 +178,7 @@ class AniIosMediampPlayerTest {
 
 private class FakeMpvPlayback : MpvPlayback {
     var readyOnOpen = true
+    var deferSeeks = false
     var stops = 0
     val rates = mutableListOf<Float>()
     var seekCompletion: (() -> Unit)? = null
@@ -198,7 +199,12 @@ private class FakeMpvPlayback : MpvPlayback {
     override fun close() = stop()
     override fun seekTo(positionMillis: Long, completion: () -> Unit) {
         seekPosition = positionMillis
-        seekCompletion = completion
+        if (deferSeeks) {
+            seekCompletion = completion
+        } else {
+            observed = observed.copy(positionMillis = positionMillis)
+            completion()
+        }
     }
     override fun setRate(rate: Float) { rates += rate; observed = observed.copy(rate = rate) }
     override fun setVolume(volume: Float, muted: Boolean) {}
