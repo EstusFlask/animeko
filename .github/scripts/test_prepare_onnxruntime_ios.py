@@ -141,7 +141,7 @@ class PrepareOnnxruntimeIosTests(unittest.TestCase):
         repo = module.prepare_specs(self.package, self.source, self.root / "prepared", vlckit_archive=vlckit)
         spec = json.loads((repo / "Specs/VLCKit" / module.VLC_VERSION / "VLCKit.podspec.json").read_text())
         self.assertEqual(
-            {"http": vlckit.as_uri(), "sha256": hashlib.sha256(vlckit.read_bytes()).hexdigest()},
+            {"http": vlckit.resolve().as_uri(), "sha256": hashlib.sha256(vlckit.read_bytes()).hexdigest()},
             spec["source"],
         )
 
