@@ -39,6 +39,7 @@ final class VlcRateProbe: UIResponder, UIApplicationDelegate {}
 final class VlcRateProbeScene: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
     private let useAVPlayer = CommandLine.arguments.contains("--avkit")
+    private let stress = CommandLine.arguments.contains("--vlc-stress")
     private let transportMode = CommandLine.arguments.first { $0 == "--vlc-seek" || $0 == "--vlc-resume" }
     private let seek = VlcSeek()
     private var didRequestSeek = false
@@ -56,10 +57,14 @@ final class VlcRateProbeScene: UIResponder, UIWindowSceneDelegate {
     private var requests: [RateChange] = []
     private var samples: [Sample] = []
     private var nextRate = 0
-    // The first press settles. The next two presses overlap the time old-rate audio can remain queued.
-    private let schedule: [(Double, Float)] = [
-        (2, 2.5), (5, 1), (8, 2.5), (9.15, 1), (9.85, 2.5), (11, 1),
-    ]
+    private lazy var schedule: [(Double, Float)] = {
+        if stress {
+            // Short gaps exercise switches while audio from earlier requests is still queued.
+            return [(2, 2.5), (5, 1), (6, 2.5), (6.9, 1), (7.15, 2.5), (7.9, 1),
+                    (8.2, 2.5), (8.9, 1), (9.1, 2.5), (9.85, 1), (10.1, 2.5), (11, 1)]
+        }
+        return [(2, 2.5), (5, 1), (8, 2.5), (9.15, 1), (9.85, 2.5), (11, 1)]
+    }()
     private let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {

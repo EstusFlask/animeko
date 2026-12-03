@@ -179,10 +179,10 @@ def run_probe(device, mode, output, uri):
                 shutil.copy2(documents / file, output / f"{mode}-{file}")
 
 
-def summarize(report):
+def summarize(report, expected_commands):
     samples = report["samples"]
     commands = report["requests"]
-    if len(commands) != 6 or len(samples) < 120:
+    if len(commands) != expected_commands or len(samples) < 120:
         raise RuntimeError(f"Incomplete {report['player']} run")
     print(f"\n{report['player']} {report.get('vlcVersion', '')} {report.get('vlcChangeset', '')}".rstrip())
     for i, command in enumerate(commands):
@@ -215,7 +215,7 @@ def rendered_samples(trace, track):
                 yield int(entry["Timestamp"]) / 1e9, int(event["pts"]) / 1e9, abs(int(event["drift"])) / 1e6
 
 
-def check_vlc_output(report, trace, audio_log):
+def check_vlc_output(report, trace, audio_log, stress=False):
     frames = []
     for frame in sorted(rendered_samples(trace, "video")):
         if not frames or frame[1] != frames[-1][1]:
@@ -239,6 +239,17 @@ def check_vlc_output(report, trace, audio_log):
         else:
             transitions.append(None)
     print(f"  Rendered video, ms to first 250 ms window: {transitions}", flush=True)
+
+    audio_times = sorted(t for t, _, _ in rendered_samples(trace, "audio"))
+    clock_gaps = []
+    for i, command in enumerate(commands):
+        start = command["uptime"]
+        end = commands[i + 1]["uptime"] if i + 1 < len(commands) else start + 2
+        left = bisect_left(audio_times, start)
+        right = bisect_left(audio_times, end)
+        edges = [start, *audio_times[left:right], end]
+        clock_gaps.append(round(1000 * max(b - a for a, b in zip(edges, edges[1:]))))
+    print(f"  Longest interval without an audio clock report: {clock_gaps} ms", flush=True)
     release_gaps = []
     for i, command in enumerate(commands):
         if command["rate"] != 1:
@@ -251,7 +262,7 @@ def check_vlc_output(report, trace, audio_log):
         intervals = [right - left for left, right in zip(boundaries, boundaries[1:])]
         release_gaps.append(round(max(intervals) * 1000))
     print(f"  Longest frame gap after each release: {release_gaps} ms", flush=True)
-    if any(delay is None or delay > 850 for delay in transitions):
+    if not stress and any(delay is None or delay > 850 for delay in transitions):
         raise RuntimeError("VLC did not render at the requested rates within 850 ms")
     if any(gap > 125 for gap in release_gaps):
         raise RuntimeError("VLC held a video frame for more than 125 ms when restoring normal speed")
@@ -272,6 +283,8 @@ def check_vlc_output(report, trace, audio_log):
     lost_buffers = report["samples"][-1]["lostAudioBuffers"]
     if glitches or lost_buffers:
         raise RuntimeError(f"VLC reported audio interruptions: {glitches}, lost buffers={lost_buffers}")
+    if any(gap > 150 for gap in clock_gaps):
+        raise RuntimeError("VLC lost timely audio clock updates during a rate request")
 
 
 def main():
@@ -299,7 +312,9 @@ def main():
         uri = f"http://127.0.0.1:{server.server_port}/Videos/fixture/stream.mkv?static=true"
         run("xcrun", "simctl", "bootstatus", device, "-b")
         run("xcrun", "simctl", "install", device, app)
-        modes = ("vlc-seek", "vlc-resume") if args.transport_only else ("vlc-seek", "vlc-resume", "vlc", "avkit")
+        modes = ("vlc-seek", "vlc-resume")
+        if not args.transport_only:
+            modes += ("vlc", "vlc-stress", "avkit")
         for mode in modes:
             try:
                 print(f"\nRunning {mode}", flush=True)
@@ -310,9 +325,12 @@ def main():
                     if not any(position >= 12 for _, position, _ in audio):
                         raise RuntimeError("VLC did not report rendering audio at the seek target")
                 else:
-                    summarize(report)
+                    stress = mode == "vlc-stress"
+                    summarize(report, 12 if stress else 6)
                     if mode != "avkit":
-                        check_vlc_output(report, output / f"{mode}-native-clock.jsonl", output / f"{mode}-native-audio.log")
+                        check_vlc_output(
+                            report, output / f"{mode}-native-clock.jsonl", output / f"{mode}-native-audio.log", stress,
+                        )
             except (RuntimeError, OSError, subprocess.CalledProcessError) as error:
                 failures.append(f"{mode}: {error}")
                 with (output / f"{mode}-system.log").open("w") as log:

@@ -60,7 +60,7 @@ jobs:
         id: vlc-cache
         with:
           path: ${{ runner.temp }}/vlckit/VLCKit.zip
-          key: ios-vlckit-${{ runner.arch }}-${{ steps.source.outputs.xcode }}-${{ hashFiles('app/ios/scripts/build_vlckit.sh') }}
+          key: ios-vlckit-${{ runner.arch }}-${{ steps.source.outputs.xcode }}-${{ hashFiles('app/ios/scripts/build_vlckit.sh', 'app/ios/scripts/vlc-rate-clock.patch') }}
       - name: Build VLCKit
         if: steps.vlc-cache.outputs.cache-hit != 'true'
         run: |

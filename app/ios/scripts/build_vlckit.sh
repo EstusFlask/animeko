@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+script_dir="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$1"
 work_dir="$(cd "$1" && pwd)"
 wrapper=e596c1935260207d8e5d5c5ff91989576d2381dc
@@ -23,6 +24,8 @@ git -C libvlc/vlc checkout --detach "$base"
 git -C libvlc/vlc -c user.name=VLCKit -c user.email=ci@example.invalid am "$PWD"/libvlc/patches/*.patch
 git -C libvlc/vlc apply --index "$build_dir/clock-backport.patch"
 git -C libvlc/vlc -c user.name=VLCKit -c user.email=ci@example.invalid commit -m 'Backport the upstream seek and pause clock fixes'
+git -C libvlc/vlc apply --index "$script_dir/vlc-rate-clock.patch"
+git -C libvlc/vlc -c user.name=VLCKit -c user.email=ci@example.invalid commit -m 'Map render samples to the submitted playback rate'
 
 # Re-anchor video when the first new-rate samples reach the audio renderer.
 python3 - <<'PY'
