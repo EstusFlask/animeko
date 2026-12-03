@@ -206,6 +206,7 @@ jobs:
           app="$RUNNER_TEMP/ipa-verification/Payload/Animeko.app"
           codesign --verify --deep --strict "$app"
           bash "$RUNNER_TEMP/verify-arm64.sh" "$app/Animeko"
+          bash "$RUNNER_TEMP/verify-arm64.sh" "$app/Frameworks/Libmpv.framework/Libmpv"
           python3 - <<'PY'
           import datetime
           import hashlib

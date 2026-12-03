@@ -1,7 +1,7 @@
 # iOS 原文件播放
 
-Emby 原文件在 iOS 通过 mpv 播放。解析器使用原文件标记选择播放器，
-网页视频、WebDAV 和明确的 m3u8 地址由 AVPlayer 处理。
+Emby 和 WebDAV 原文件在 iOS 通过 mpv 播放。解析器使用原文件标记选择播放器，
+网页视频和明确的 m3u8 地址由 AVPlayer 处理。
 `AniIosMediampPlayer` 在两个内核间转发播放意图、倍率、音量和元数据。
 
 `MpvPlayer` 使用 MPVKit 提供的预编译 libmpv，在 UIKit 的 Metal 图层上渲染。

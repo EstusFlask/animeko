@@ -92,6 +92,9 @@ LiveContainer 订阅地址固定为 `https://github.com/EstusFlask/animeko/relea
 `livecontainer-source.yml` 在推送 `fork-source/**` 标签时更新此资产，也支持手动运行。
 `livecontainer-source` 自身是独立的预发布源资产，不参与应用版本列表，不标记为最新应用 Release。
 
+在 LiveContainer 3.8.0 中，如果字幕文件显示正常但点按无响应，请长按 Animeko 卡片进入设置，启用「(旧方法)修复文件导入」，然后重新打开 Animeko。
+本地字幕入口支持 ASS、SSA、SRT 和 VTT。[LiveContainer 应用设置](https://livecontainer.github.io/docs/guides/app-settings#legacy-file-picker-section)
+
 手动发布时，先把 IPA 上传到草稿 Release，再点击发布；脚本可直接读取 IPA 的 Info.plist，无需自行编写源文件。
 源只收录正式发布且包含一个 Animeko IPA 的 Release，并保留历史版本。通过构建工作流发布时会直接调用相同脚本，
 因为 GITHUB_TOKEN 发出的 Release 事件不会触发其它工作流。将每次构建的旧源地址替换为上述固定地址后，后续无需重复添加源。

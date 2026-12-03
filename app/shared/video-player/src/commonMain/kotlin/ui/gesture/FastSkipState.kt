@@ -23,13 +23,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import me.him188.ani.app.ui.foundation.LocalPlatform
 import me.him188.ani.app.ui.foundation.input.asGesturePointerType
-import me.him188.ani.utils.platform.isIos
 import org.openani.mediamp.features.PlaybackSpeed
-
-private const val DEFAULT_LONG_PRESS_TIMEOUT_MILLIS = 500L
-private const val IOS_FAST_SKIP_TIMEOUT_MILLIS = 300L
 
 @Composable
 fun rememberPlayerFastSkipState(
@@ -97,7 +92,6 @@ enum class SkipDirection {
  * @param requiredPointerType 不为 null 时只响应同一手势约定的指针; Stylus/Eraser 视为 Touch.
  * 用于让长按快进只属于触摸而不影响鼠标长按.
  */
-@Composable
 fun Modifier.longPressFastSkip(
     state: FastSkipState,
     direction: SkipDirection,
@@ -111,7 +105,6 @@ fun Modifier.longPressFastSkip(
         onEnd = {
             state.stopSkipping(ticket)
         },
-        longPressTimeout = if (LocalPlatform.current.isIos()) IOS_FAST_SKIP_TIMEOUT_MILLIS else DEFAULT_LONG_PRESS_TIMEOUT_MILLIS,
         requiredPointerType = requiredPointerType,
     )
 }
@@ -135,9 +128,9 @@ fun Modifier.longPressFastSkip(
 fun Modifier.detectLongPressGesture(
     onStart: () -> Unit,
     onEnd: () -> Unit,
-    longPressTimeout: Long = DEFAULT_LONG_PRESS_TIMEOUT_MILLIS,
+    longPressTimeout: Long = 500L,
     requiredPointerType: PointerType? = null,
-): Modifier = pointerInput(requiredPointerType, longPressTimeout) {
+): Modifier = pointerInput(requiredPointerType) {
     coroutineScope {
         val touchSlop = viewConfiguration.touchSlop
 
