@@ -1,0 +1,39 @@
+name: MpvPlaybackProbe
+options:
+  deploymentTarget:
+    iOS: '16.0'
+packages:
+  MPVKit:
+    url: https://github.com/mpvkit/MPVKit.git
+    exactVersion: 1.0.0
+targets:
+  MpvPlaybackProbe:
+    type: application
+    platform: iOS
+    sources:
+      - MpvPlayer.swift
+      - MpvPlaybackProbe.swift
+      - path: probe.mkv
+        buildPhase: resources
+      - path: probe.srt
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.animeko.mpv-playback-probe
+        SWIFT_VERSION: '5.0'
+        TARGETED_DEVICE_FAMILY: '1,2'
+    dependencies:
+      - package: MPVKit
+        product: MPVKit
+    info:
+      path: Info.plist
+      properties:
+        UILaunchScreen: {}
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).MpvPlaybackProbeScene

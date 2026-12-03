@@ -1,0 +1,119 @@
+"""Run the mpv probe over an authenticated HTTP endpoint with byte ranges."""
+
+import argparse
+import http.server
+import json
+from pathlib import Path
+import re
+import subprocess
+import threading
+import time
+
+
+BUNDLE_ID = "org.animeko.mpv-playback-probe"
+
+
+class Fixture(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.headers.get("X-Probe") != "mpv-range":
+            self.send_error(403)
+            return
+        data = self.server.fixture
+        start, end = 0, len(data) - 1
+        value = self.headers.get("Range")
+        if value:
+            match = re.fullmatch(r"bytes=(\d+)-(\d*)", value)
+            if not match:
+                self.send_error(416)
+                return
+            start = int(match[1])
+            end = min(end, int(match[2])) if match[2] else end
+            if start > end:
+                self.send_error(416)
+                return
+        self.send_response(206 if value else 200)
+        if value:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
+        self.send_header("Content-Type", "video/x-matroska")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.end_headers()
+        try:
+            self.wfile.write(data[start:end + 1])
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+
+def run(*args, **kwargs):
+    return subprocess.run([str(arg) for arg in args], check=True, **kwargs).stdout
+
+
+def ipad():
+    devices = json.loads(run("xcrun", "simctl", "list", "devices", "available", "-j", capture_output=True))
+    candidates = [
+        (tuple(map(int, re.findall(r"\d+", runtime))), device)
+        for runtime, entries in devices["devices"].items()
+        if ".iOS-" in runtime
+        for device in entries
+        if device["name"].startswith("iPad")
+    ]
+    if not candidates:
+        raise RuntimeError("No iPad simulator is available")
+    return max(candidates, key=lambda item: (item[0], item[1]["state"] == "Booted"))[1]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("app", type=Path)
+    parser.add_argument("fixture", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--device")
+    args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=True)
+    device = args.device or ipad()["udid"]
+    run("xcrun", "simctl", "bootstatus", device, "-b")
+    run("xcrun", "simctl", "install", device, args.app)
+    documents = Path(run(
+        "xcrun", "simctl", "get_app_container", device, BUNDLE_ID, "data", capture_output=True, text=True,
+    ).strip()) / "Documents"
+    result, failure = documents / "result.json", documents / "error.txt"
+    for path in (result, failure):
+        path.unlink(missing_ok=True)
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
+        server.fixture = args.fixture.read_bytes()
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            run("xcrun", "simctl", "launch", "--terminate-running-process",
+                f"--stdout={args.output / 'stdout.log'}", f"--stderr={args.output / 'stderr.log'}", device, BUNDLE_ID,
+                f"http://127.0.0.1:{server.server_port}/Videos/probe/stream.mkv?static=true")
+            deadline = time.monotonic() + 100
+            while time.monotonic() < deadline and not result.exists() and not failure.exists():
+                time.sleep(.25)
+            if failure.exists():
+                raise RuntimeError(failure.read_text())
+            if not result.exists():
+                raise RuntimeError("Probe did not write a result")
+            rendered = run("xcrun", "simctl", "io", device, "screenshot", "-", capture_output=True)
+            pixels = subprocess.run(
+                ["ffmpeg", "-v", "error", "-f", "image2pipe", "-i", "-", "-vf", "scale=96:72",
+                 "-pix_fmt", "rgb24", "-f", "rawvideo", "-"],
+                input=rendered, capture_output=True, check=True,
+            ).stdout
+            colored = sum(
+                max(pixels[i:i+3]) - min(pixels[i:i+3]) > 40 for i in range(0, len(pixels), 3)
+            )
+            if colored < 1000:
+                raise RuntimeError(f"Expected continuous video on screen; found {colored} colored pixels")
+            report = json.loads(result.read_text())
+            report["coloredPixels"] = colored
+            text = json.dumps(report, indent=2)
+            (args.output / "result.json").write_text(text + "\n")
+            print(text, flush=True)
+        finally:
+            server.shutdown()
+            worker.join()
+
+
+if __name__ == "__main__":
+    main()

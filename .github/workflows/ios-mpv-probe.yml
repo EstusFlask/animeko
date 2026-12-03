@@ -1,0 +1,80 @@
+name: iOS mpv playback probe
+
+on:
+  push:
+    branches: [codex/ios-mpv-playback]
+    paths:
+      - 'app/ios/Animeko/MpvPlayer.swift'
+      - 'app/ios/tests/MpvPlaybackProbe.swift'
+      - 'app/ios/tests/mpv-probe.yml'
+      - 'app/ios/tests/run_mpv_probe.py'
+      - '.github/workflows/ios-mpv-probe.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-mpv-playback-probe
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare iPad test app
+        run: |
+          set -euo pipefail
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          if ! command -v ffmpeg >/dev/null; then
+            python3 -m pip install --target "$RUNNER_TEMP/ffmpeg-python" 'imageio-ffmpeg==0.6.0'
+            mkdir -p "$RUNNER_TEMP/ffmpeg-bin"
+            ffmpeg=$(PYTHONPATH="$RUNNER_TEMP/ffmpeg-python" python3 -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')
+            ln -s "$ffmpeg" "$RUNNER_TEMP/ffmpeg-bin/ffmpeg"
+            echo "$RUNNER_TEMP/ffmpeg-bin" >> "$GITHUB_PATH"
+            export PATH="$RUNNER_TEMP/ffmpeg-bin:$PATH"
+          fi
+          mkdir -p "$RUNNER_TEMP/mpv-probe"
+          cp app/ios/Animeko/MpvPlayer.swift app/ios/tests/MpvPlaybackProbe.swift app/ios/tests/mpv-probe.yml "$RUNNER_TEMP/mpv-probe"
+          cd "$RUNNER_TEMP/mpv-probe"
+          printf '1\n00:00:00,000 --> 00:00:35,000\nmpv probe subtitle\n' > probe.srt
+          ffmpeg -v error -f lavfi -i 'testsrc2=size=320x180:rate=30:duration=36' \
+            -f lavfi -i 'sine=frequency=510:sample_rate=48000:duration=36' \
+            -f lavfi -i 'sine=frequency=720:sample_rate=48000:duration=36' -i probe.srt \
+            -map 0:v -map 1:a -map 2:a -map 3:s -c:v libx264 -preset fast -g 30 \
+            -c:a:0 eac3 -c:a:1 aac -c:s ass probe.mkv
+          xcodegen generate --spec mpv-probe.yml
+      - name: Compile the iPad simulator probe
+        working-directory: ${{ runner.temp }}/mpv-probe
+        run: |
+          set -euo pipefail
+          xcodebuild -project MpvPlaybackProbe.xcodeproj -scheme MpvPlaybackProbe \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$PWD/build" \
+            -clonedSourcePackagesDirPath "$PWD/packages" CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES build
+      - name: Compile the physical iPad probe
+        working-directory: ${{ runner.temp }}/mpv-probe
+        run: |
+          set -euo pipefail
+          xcodebuild -project MpvPlaybackProbe.xcodeproj -scheme MpvPlaybackProbe \
+            -destination 'generic/platform=iOS' -derivedDataPath "$PWD/build" \
+            -clonedSourcePackagesDirPath "$PWD/packages" CODE_SIGNING_ALLOWED=NO build
+          mkdir -p Payload
+          cp -R build/Build/Products/Debug-iphoneos/MpvPlaybackProbe.app Payload/
+          zip -qr MpvPlaybackProbe.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mpv-ipad-probe
+          path: ${{ runner.temp }}/mpv-probe/MpvPlaybackProbe.ipa
+          if-no-files-found: error
+      - name: Verify playback, subtitles, repeated rate changes and seeking
+        run: |
+          python3 app/ios/tests/run_mpv_probe.py \
+            "$RUNNER_TEMP/mpv-probe/build/Build/Products/Debug-iphonesimulator/MpvPlaybackProbe.app" \
+            "$RUNNER_TEMP/mpv-probe/probe.mkv" "$RUNNER_TEMP/mpv-probe/results"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpv-playback-results
+          path: ${{ runner.temp }}/mpv-probe/results/
