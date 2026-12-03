@@ -31,7 +31,7 @@ import platform.Foundation.NSURL
 @OptIn(ExperimentalForeignApi::class)
 internal actual suspend fun preparePlatformMediaPlayback(data: MediaData, startPositionMillis: Long): PlatformMediaPlayback {
     if (data is UriMediaData && IOS_ORIGINAL_FILE_PLAYBACK_OPTION in data.options) {
-        return VlcOriginalPlaybackPreparer().prepare(data)
+        return OriginalFilePlaybackPreparer().prepare(data)
     }
     if (data !is UriMediaData || !(data.uri.startsWith("http") || data.uri.startsWith("file:"))) return PlatformMediaPlayback(data)
     return createDefaultHttpClient().use { client ->

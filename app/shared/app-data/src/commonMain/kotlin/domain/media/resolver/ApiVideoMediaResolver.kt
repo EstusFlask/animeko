@@ -76,7 +76,7 @@ class ApiVideoMediaResolver(
             throw MediaResolutionException(ResolutionFailures.ENGINE_ERROR, e)
         } ?: throw MediaResolutionException(ResolutionFailures.NO_MATCHING_RESOURCE)
 
-        logger.info { "Resolved ApiVideo of ${media.mediaId} to ${video.m3u8Url}" }
+        logger.info { "Resolved ApiVideo of ${media.mediaId}" }
         return HttpStreamingMediaDataProvider(
             video.m3u8Url,
             media.originalTitle,

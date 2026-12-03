@@ -1,4 +1,4 @@
-"""Prepare the iOS spec repository with pinned ONNX Runtime, Sentry and VLCKit metadata."""
+"""Prepare the complete iOS spec repository with pinned ONNX Runtime and Sentry metadata."""
 
 import argparse
 import base64
@@ -28,7 +28,6 @@ SOURCE_REPOSITORY = "https://github.com/ROCm/onnxruntime.git"
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 PODSPEC_DIRECTORY = REPOSITORY_ROOT / "app/ios/podspecs"
 SENTRY_VERSION = "8.49.2"
-VLC_VERSION = "4.0.0.20261109"
 # CocoaPods/Specs blob 056b47ca46d6eb2422ce7d593e7dc06a74bd74a2, normalized to LF.
 SENTRY_PODSPEC_SHA256 = "3dc2aaf5b7d9249a1930dc0ba3034eac9fb79add744c082b7123994d0a4828c0"
 
@@ -134,7 +133,7 @@ def archive_pod(directory, output):
                 archive.write(path, path.relative_to(directory).as_posix())
 
 
-def prepare_specs(package, source, output, podspec_directory=PODSPEC_DIRECTORY, vlckit_archive=None):
+def prepare_specs(package, source, output, podspec_directory=PODSPEC_DIRECTORY):
     verify_package(package)
     verify_source(source)
     sentry_spec = (podspec_directory / "Sentry.podspec.json").read_text(encoding="utf-8")
@@ -168,28 +167,6 @@ def prepare_specs(package, source, output, podspec_directory=PODSPEC_DIRECTORY, 
     sentry_path = spec_repo / "Specs/Sentry" / SENTRY_VERSION / "Sentry.podspec.json"
     sentry_path.parent.mkdir(parents=True, exist_ok=True)
     sentry_path.write_text(sentry_spec, encoding="utf-8")
-    vlc = json.loads((podspec_directory / "VLCKit.podspec.json").read_text(encoding="utf-8"))
-    if vlc["name"] != "VLCKit" or vlc["version"] != VLC_VERSION:
-        raise ValueError("VLCKit podspec version mismatch")
-    if vlckit_archive is not None:
-        with zipfile.ZipFile(vlckit_archive) as archive:
-            info = plistlib.loads(archive.read("VLCKit.xcframework/Info.plist"))
-            device = next((
-                library for library in info["AvailableLibraries"]
-                if library["SupportedPlatform"] == "ios" and "SupportedPlatformVariant" not in library
-                and "arm64" in library["SupportedArchitectures"]
-            ), None)
-            if device is None:
-                raise ValueError("VLCKit archive is missing the iOS device slice")
-            binary = f"VLCKit.xcframework/{device['LibraryIdentifier']}/{device['LibraryPath']}/VLCKit"
-            if archive.getinfo(binary).file_size == 0:
-                raise ValueError("VLCKit archive contains an empty iOS binary")
-        with vlckit_archive.open("rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        vlc["source"] = {"http": vlckit_archive.resolve().as_uri(), "sha256": digest}
-    vlc_path = spec_repo / "Specs/VLCKit" / VLC_VERSION / "VLCKit.podspec.json"
-    vlc_path.parent.mkdir(parents=True, exist_ok=True)
-    vlc_path.write_text(json.dumps(vlc, indent=2) + "\n", encoding="utf-8")
     if not (spec_repo / ".git").exists():
         git(spec_repo, "init", "--quiet")
     git(spec_repo, "add", "--", "Specs")
@@ -203,7 +180,6 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--package", type=Path)
     parser.add_argument("--source-dir", type=Path)
-    parser.add_argument("--vlckit-archive", type=Path)
     parser.add_argument("--github-env", type=Path)
     args = parser.parse_args()
     configured = tomllib.loads((REPOSITORY_ROOT / "gradle/libs.versions.toml").read_text(encoding="utf-8"))["versions"]["onnxruntime"]
@@ -217,7 +193,7 @@ def main():
     source = args.source_dir or args.output / "source"
     if args.source_dir is None:
         checkout_source(source)
-    repo = prepare_specs(package, source, args.output, vlckit_archive=args.vlckit_archive)
+    repo = prepare_specs(package, source, args.output)
     if args.github_env:
         with args.github_env.open("a", encoding="utf-8") as stream:
             stream.write(f"ANI_ONNXRUNTIME_SPEC_REPO={repo.as_uri()}\n")

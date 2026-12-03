@@ -206,14 +206,10 @@ class PlayerSession(
             }.data
 
             phase = MediaLoadPhase.SET_MEDIA_DATA
-            logger.info { "Set media data to player at ${startPositionMillis}ms: $preparedData" }
+            logger.info { "Set media data to player at ${startPositionMillis}ms" }
             // v2: setMediaData 挂起直到媒体真正打开, 播放意图和起播位置随打开一并生效.
             player.setMediaData(preparedData, playWhenReady = true, startPositionMillis = startPositionMillis)
             _loadedVideo.value = episodeId?.let { LoadedVideo(preparedData, it, media.mediaSourceId, media.mediaId) }
-            logger.info {
-                "Player media ready: state=${player.state.value}, position=${player.currentPositionMillis.value}ms, " +
-                        "duration=${player.mediaProperties.value?.durationMillis}ms"
-            }
             platformMediaPlayback = preparedPlatformPlayback
             preparedPlatformPlayback = null
             hlsPlaybackProxySession = preparedHlsPlaybackProxySession

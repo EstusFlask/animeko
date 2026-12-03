@@ -9,11 +9,10 @@ package me.him188.ani.app.platform
 /** Marks an original media file from a source that opts into native file playback. */
 const val IOS_ORIGINAL_FILE_PLAYBACK_OPTION = "animeko:ios-original-file"
 
-/** Native VLC controls. All calls and snapshots belong to the main dispatcher. */
-interface VlcPlayback {
-    /** Opens the full timeline; [startPositionMillis] is zero and resume positions use [seekTo]. */
-    fun open(uri: String, headers: Map<String, String>, startPositionMillis: Long, playWhenReady: Boolean)
-    fun snapshot(): VlcPlaybackSnapshot
+/** Native mpv controls. All calls and snapshots belong to the main dispatcher. */
+interface MpvPlayback {
+    fun open(uri: String, headers: Map<String, String>, playWhenReady: Boolean)
+    fun snapshot(): MpvPlaybackSnapshot
     fun play()
     fun pause()
     fun stop()
@@ -29,17 +28,10 @@ interface VlcPlayback {
     fun addSubtitle(uri: String): Boolean
 }
 
-data class VlcTrack(val id: Int, val name: String)
-
-/** Cumulative native audio output warnings for one VLC library instance. */
-data class VlcAudioOutputEvents(
-    val underruns: Long = 0,
-    val flushes: Long = 0,
-    val silenceInsertions: Long = 0,
-)
+data class MpvTrack(val id: Int, val name: String)
 
 /** status: idle=0, opening=1, ready=2, ended=3, error=4. Unknown duration is zero. */
-data class VlcPlaybackSnapshot(
+data class MpvPlaybackSnapshot(
     val status: Int,
     val playWhenReady: Boolean,
     val buffering: Boolean,
@@ -48,16 +40,10 @@ data class VlcPlaybackSnapshot(
     val rate: Float,
     val videoWidth: Int,
     val videoHeight: Int,
-    val readBytes: Long,
-    val decodedVideoFrames: Long,
-    val decodedAudioFrames: Long,
+    val cacheSpeed: Long,
     val droppedVideoFrames: Long,
-    val droppedAudioBuffers: Long,
-    val audioTracks: List<VlcTrack>,
-    val subtitleTracks: List<VlcTrack>,
+    val audioTracks: List<MpvTrack>,
+    val subtitleTracks: List<MpvTrack>,
     val selectedAudioTrack: Int,
     val selectedSubtitleTrack: Int,
-    /** Direct native playback fact, independent of the last cached state event. */
-    val nativePlaying: Boolean = false,
-    val audioOutputEvents: VlcAudioOutputEvents = VlcAudioOutputEvents(),
 )

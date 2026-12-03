@@ -7,9 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		C10000000000000000000000 /* VlcPlayerBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000001; };
-		C10000000000000000000002 /* VlcPlaybackOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000003; };
-		C10000000000000000000004 /* VlcSeek.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000005; };
 		0A3B5C1D2E3F4A5B6C7D8E90 /* MediampFFmpegKit.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0A3B5C1D2E3F4A5B6C7D8E91 /* MediampFFmpegKit.xcframework */; };
 		0A3B5C1D2E3F4A5B6C7D8E92 /* MediampFFmpegKit.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 0A3B5C1D2E3F4A5B6C7D8E91 /* MediampFFmpegKit.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		058557BB273AAA24004C7B11 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 058557BA273AAA24004C7B11 /* Assets.xcassets */; };
@@ -23,6 +20,9 @@
 		E20000000000000000000003 = {isa = PBXBuildFile; fileRef = E10000000000000000000003; };
 		E20000000000000000000004 = {isa = PBXBuildFile; fileRef = E10000000000000000000004; };
 		E20000000000000000000005 = {isa = PBXBuildFile; fileRef = E10000000000000000000005; };
+		E20000000000000000000006 /* MpvPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000000000000000000006 /* MpvPlayer.swift */; };
+		E20000000000000000000007 /* MpvPlayerBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000000000000000000007 /* MpvPlayerBridge.swift */; };
+		E20000000000000000000008 /* MPVKit in Frameworks */ = {isa = PBXBuildFile; productRef = E30000000000000000000002 /* MPVKit */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -40,9 +40,6 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		C10000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Animeko/VlcPlayerBridge.swift; sourceTree = SOURCE_ROOT; };
-		C10000000000000000000003 /* VlcPlaybackOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Animeko/VlcPlaybackOptions.swift; sourceTree = SOURCE_ROOT; };
-		C10000000000000000000005 /* VlcSeek.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Animeko/VlcSeek.swift; sourceTree = SOURCE_ROOT; };
 		0A3B5C1D2E3F4A5B6C7D8E91 /* MediampFFmpegKit.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = Frameworks/MediampFFmpegKit.xcframework; sourceTree = SOURCE_ROOT; };
 		058557BA273AAA24004C7B11 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		058557D8273AAEEB004C7B11 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
@@ -59,6 +56,8 @@
 		E10000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = text; name = "Anime4K_Restore_CNN_M.glsl"; path = "../../utils/video-enhancement-shader-provider/src/commonMain/composeResources/files/shaders/Anime4K_Restore_CNN_M.glsl"; sourceTree = SOURCE_ROOT; };
 		E10000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = text; name = "Anime4K_Upscale_CNN_x2_M.glsl"; path = "../../utils/video-enhancement-shader-provider/src/commonMain/composeResources/files/shaders/Anime4K_Upscale_CNN_x2_M.glsl"; sourceTree = SOURCE_ROOT; };
 		E10000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = text; name = "ewa_lanczossharp.frag"; path = "../../utils/video-enhancement-shader-provider/src/commonMain/composeResources/files/shaders/exo-effects/ewa_lanczossharp.frag"; sourceTree = SOURCE_ROOT; };
+		E10000000000000000000006 /* MpvPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MpvPlayer.swift; sourceTree = "<group>"; };
+		E10000000000000000000007 /* MpvPlayerBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MpvPlayerBridge.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -68,6 +67,7 @@
 			files = (
 				0A3B5C1D2E3F4A5B6C7D8E90 /* MediampFFmpegKit.xcframework in Frameworks */,
 				6FA72F27919077AAAC1D327A /* Pods_Animeko.framework in Frameworks */,
+				E20000000000000000000008 /* MPVKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -94,9 +94,6 @@
 		7555FF72242A565900829871 = {
 			isa = PBXGroup;
 			children = (
-				C10000000000000000000001,
-				C10000000000000000000003 /* VlcPlaybackOptions.swift */,
-				C10000000000000000000005 /* VlcSeek.swift */,
 				E10000000000000000000000,
 				E10000000000000000000001,
 				E10000000000000000000002,
@@ -125,6 +122,8 @@
 				7555FF82242A565900829871 /* ContentView.swift */,
 				7555FF8C242A565B00829871 /* Info.plist */,
 				2152FB032600AC8F00CF470E /* iOSApp.swift */,
+				E10000000000000000000006 /* MpvPlayer.swift */,
+				E10000000000000000000007 /* MpvPlayerBridge.swift */,
 				058557D7273AAEEB004C7B11 /* Preview Content */,
 			);
 			path = Animeko;
@@ -159,6 +158,9 @@
 			dependencies = (
 			);
 			name = Animeko;
+			packageProductDependencies = (
+				E30000000000000000000002 /* MPVKit */,
+			);
 			productName = Animeko;
 			productReference = 7555FF7B242A565900829871 /* Animeko.app */;
 			productType = "com.apple.product-type.application";
@@ -187,6 +189,9 @@
 				Base,
 			);
 			mainGroup = 7555FF72242A565900829871;
+			packageReferences = (
+				E30000000000000000000001 /* XCRemoteSwiftPackageReference "MPVKit" */,
+			);
 			productRefGroup = 7555FF7C242A565900829871 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -276,17 +281,35 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				C10000000000000000000000 /* VlcPlayerBridge.swift in Sources */,
-				C10000000000000000000002 /* VlcPlaybackOptions.swift in Sources */,
-				C10000000000000000000004 /* VlcSeek.swift in Sources */,
 				E20000000000000000000000,
 				E20000000000000000000001,
 				2152FB042600AC8F00CF470E /* iOSApp.swift in Sources */,
+				E20000000000000000000006 /* MpvPlayer.swift in Sources */,
+				E20000000000000000000007 /* MpvPlayerBridge.swift in Sources */,
 				7555FF83242A565900829871 /* ContentView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		E30000000000000000000001 /* XCRemoteSwiftPackageReference "MPVKit" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/mpvkit/MPVKit.git";
+			requirement = {
+				kind = exactVersion;
+				version = 1.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		E30000000000000000000002 /* MPVKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E30000000000000000000001 /* XCRemoteSwiftPackageReference "MPVKit" */;
+			productName = MPVKit;
+		};
+/* End XCSwiftPackageProductDependency section */
 
 /* Begin XCBuildConfiguration section */
 		7555FFA3242A565B00829871 /* Debug */ = {

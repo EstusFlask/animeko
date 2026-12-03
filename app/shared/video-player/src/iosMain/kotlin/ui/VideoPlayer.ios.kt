@@ -25,9 +25,9 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents
 import me.him188.ani.app.data.models.preference.SubtitleTextConversion
 import me.him188.ani.app.platform.SwiftBridge
-import me.him188.ani.app.platform.ISwiftVlcPlayer
+import me.him188.ani.app.platform.ISwiftMpvPlayer
 import me.him188.ani.app.videoplayer.player.AniAVKitMediampPlayer
-import me.him188.ani.app.videoplayer.player.AniVlcMediampPlayer
+import me.him188.ani.app.videoplayer.player.AniMpvMediampPlayer
 import me.him188.ani.app.videoplayer.player.AniIosMediampPlayer
 import me.him188.ani.app.videoplayer.subtitle.LocalSubtitleAppearance
 import me.him188.ani.app.videoplayer.subtitle.LocalSubtitleDelayMillis
@@ -58,8 +58,8 @@ actual fun VideoPlayer(
         VideoPlayer(active, modifier)
         return
     }
-    if (player is AniVlcMediampPlayer) {
-        val native = player.impl as ISwiftVlcPlayer
+    if (player is AniMpvMediampPlayer) {
+        val native = player.impl as ISwiftMpvPlayer
         val subtitleDelay = LocalSubtitleDelayMillis.current
         val selectedSubtitle by player.subtitleTracks!!.selected.collectAsState()
         LaunchedEffect(native, subtitleDelay, selectedSubtitle) { native.setSubtitleDelay(subtitleDelay) }

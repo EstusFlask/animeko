@@ -76,12 +76,7 @@ class PrepareOnnxruntimeIosTests(unittest.TestCase):
         repo = module.prepare_specs(self.package, self.source, self.root / "prepared")
         clone = self.root / "clone"
         subprocess.run(["git", "clone", "--quiet", repo.as_uri(), str(clone)], check=True)
-        self.assertEqual({"onnxruntime-c", "onnxruntime-objc", "Sentry", "VLCKit"}, {p.name for p in (clone / "Specs").iterdir()})
-        vlc = json.loads((clone / "Specs/VLCKit" / module.VLC_VERSION / "VLCKit.podspec.json").read_text())
-        self.assertEqual("4.0.0.20261109", vlc["version"])
-        self.assertEqual("1fec7232f88e706f44d9a015133e08d742166eb2666cb44915c9f570bf339463", vlc["source"]["sha256"])
-        self.assertEqual("VLCKit.xcframework", vlc["ios"]["vendored_frameworks"])
-        self.assertIn("/unstable/VLCKit-4.0-20261109-1916.zip", vlc["source"]["http"])
+        self.assertEqual({"onnxruntime-c", "onnxruntime-objc", "Sentry"}, {p.name for p in (clone / "Specs").iterdir()})
         sentry = json.loads((clone / "Specs/Sentry" / module.SENTRY_VERSION / "Sentry.podspec.json").read_text())
         self.assertEqual(module.SENTRY_VERSION, sentry["version"])
         self.assertEqual(module.SENTRY_VERSION, sentry["source"]["tag"])
@@ -125,25 +120,6 @@ class PrepareOnnxruntimeIosTests(unittest.TestCase):
         self.assertNotEqual(alias.absolute(), alias.resolve())
         self.root = alias
         self.assert_prepared_specs_clone_and_archive_contents()
-
-    def test_uses_the_built_vlckit_archive_for_the_ios_pod(self):
-        self.package_fixture()
-        vlckit = self.root / "VLCKit.zip"
-        with zipfile.ZipFile(vlckit, "w") as archive:
-            library = {
-                "LibraryIdentifier": "ios-arm64",
-                "LibraryPath": "VLCKit.framework",
-                "SupportedArchitectures": ["arm64"],
-                "SupportedPlatform": "ios",
-            }
-            archive.writestr("VLCKit.xcframework/Info.plist", plistlib.dumps({"AvailableLibraries": [library]}))
-            archive.writestr("VLCKit.xcframework/ios-arm64/VLCKit.framework/VLCKit", b"Mach-O fixture")
-        repo = module.prepare_specs(self.package, self.source, self.root / "prepared", vlckit_archive=vlckit)
-        spec = json.loads((repo / "Specs/VLCKit" / module.VLC_VERSION / "VLCKit.podspec.json").read_text())
-        self.assertEqual(
-            {"http": vlckit.resolve().as_uri(), "sha256": hashlib.sha256(vlckit.read_bytes()).hexdigest()},
-            spec["source"],
-        )
 
     def test_rejects_modified_sentry_podspec(self):
         self.package_fixture()

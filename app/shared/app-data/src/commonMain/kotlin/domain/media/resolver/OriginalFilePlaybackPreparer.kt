@@ -23,8 +23,8 @@ import me.him188.ani.app.domain.media.hls.PlatformHlsProxyServerFactory
 import me.him188.ani.utils.ktor.getPlatformKtorEngine
 import org.openani.mediamp.source.UriMediaData
 
-/** Reads original bytes on demand; the relay supplies HTTP headers unsupported by libVLC 3. */
-internal class VlcOriginalPlaybackPreparer(
+/** Forwards byte ranges and keeps private HTTP headers on the originating server. */
+internal class OriginalFilePlaybackPreparer(
     private val serverFactory: HlsProxyServerFactory = PlatformHlsProxyServerFactory,
     private val clientFactory: () -> HttpClient = {
         HttpClient(getPlatformKtorEngine()) {
@@ -37,7 +37,14 @@ internal class VlcOriginalPlaybackPreparer(
     },
 ) {
     suspend fun prepare(data: UriMediaData): PlatformMediaPlayback {
-        if (!data.uri.startsWith("http") || vlcCanSendHeaders(data)) return PlatformMediaPlayback(data)
+        if (!data.uri.startsWith("http")) return PlatformMediaPlayback(data)
+        val directHeaders = directOriginalHeaders(data)
+        if (directHeaders != null) {
+            if (directHeaders == data.headers) return PlatformMediaPlayback(data)
+            return PlatformMediaPlayback(UriMediaData(data.uri, directHeaders, data.extraFiles, data.options)) {
+                data.close()
+            }
+        }
         val server = serverFactory.create()
         val client = try { clientFactory() } catch (failure: Throwable) {
             server.close()
@@ -108,10 +115,10 @@ internal class VlcOriginalPlaybackPreparer(
     }
 }
 
-internal fun vlcCanSendHeaders(data: UriMediaData): Boolean {
+internal fun directOriginalHeaders(data: UriMediaData): Map<String, String>? {
     val token = Url(data.uri).parameters["api_key"]
-    return data.headers.all { (name, value) ->
-        name.equals(HttpHeaders.UserAgent, true) || name.equals(HttpHeaders.Referrer, true) ||
-                (name.equals("X-Emby-Token", true) && token == value)
+    val headers = data.headers.filterNot { (name, value) ->
+        name.equals("X-Emby-Token", true) && token == value
     }
+    return headers.takeIf { it.keys.all { name -> name.equals(HttpHeaders.UserAgent, true) || name.equals(HttpHeaders.Referrer, true) } }
 }

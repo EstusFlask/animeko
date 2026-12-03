@@ -21,95 +21,21 @@ on:
         required: false
         default: true
         type: boolean
-      vlc_simulator_probe:
-        description: Compare repeated rate changes in VLCKit and AVPlayer on an iPad simulator
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: write
 
 concurrency:
-  group: ${{ inputs.vlc_simulator_probe && 'ios-vlc-simulator-probe' || 'ios-livecontainer-release' }}
+  group: ios-livecontainer-release
   cancel-in-progress: false
 
 env:
   JBR_URL: https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-osx-x64-b1163.116.tar.gz
 
 jobs:
-  vlckit:
-    name: Prepare iOS VLCKit
-    if: ${{ github.repository == 'EstusFlask/animeko' }}
-    runs-on: xcode-27
-    timeout-minutes: 120
-    permissions:
-      contents: read
-    outputs:
-      source-commit: ${{ steps.source.outputs.commit }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.source_ref || github.sha }}
-      - name: Resolve input and Xcode build
-        id: source
-        run: |
-          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "xcode=$(xcodebuild -version | awk '/Build version/ { print $3 }')" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
-        id: vlc-cache
-        with:
-          path: ${{ runner.temp }}/vlckit/VLCKit.zip
-          key: ios-vlckit-${{ runner.arch }}-${{ steps.source.outputs.xcode }}-${{ hashFiles('app/ios/scripts/build_vlckit.sh', 'app/ios/scripts/vlc-rate-clock.patch') }}
-      - name: Build VLCKit
-        if: steps.vlc-cache.outputs.cache-hit != 'true'
-        run: |
-          HOMEBREW_NO_AUTO_UPDATE=1 brew install make pkgconf
-          bash app/ios/scripts/build_vlckit.sh "$RUNNER_TEMP/vlckit"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ios-vlckit
-          path: ${{ runner.temp }}/vlckit/VLCKit.zip
-          if-no-files-found: error
-          compression-level: 0
-
-  vlc-simulator-probe:
-    name: iPad simulator VLC rate probe
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.vlc_simulator_probe && github.repository == 'EstusFlask/animeko' }}
-    needs: vlckit
-    runs-on: xcode-27
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.vlckit.outputs.source-commit }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: ios-vlckit
-          path: ${{ runner.temp }}/vlckit
-      - name: Run rate changes on the iPad simulator
-        run: |
-          if ! command -v ffmpeg >/dev/null; then
-            python3 -m pip install --target "$RUNNER_TEMP/ffmpeg-python" 'imageio-ffmpeg==0.6.0'
-            mkdir -p "$RUNNER_TEMP/ffmpeg-bin"
-            ffmpeg=$(PYTHONPATH="$RUNNER_TEMP/ffmpeg-python" python3 -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')
-            ln -s "$ffmpeg" "$RUNNER_TEMP/ffmpeg-bin/ffmpeg"
-            export PATH="$RUNNER_TEMP/ffmpeg-bin:$PATH"
-          fi
-          VLC_PROBE_ARCHIVE="$RUNNER_TEMP/vlckit/VLCKit.zip" \
-            python3 app/ios/tests/run_vlc_rate_probe.py "$RUNNER_TEMP/vlc-rate-probe"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: vlc-rate-probe
-          path: ${{ runner.temp }}/vlc-rate-probe/results/
-
   ipa:
     name: Release IPA and LiveContainer source
-    if: ${{ github.repository == 'EstusFlask/animeko' && !inputs.vlc_simulator_probe }}
-    needs: vlckit
+    if: ${{ github.repository == 'EstusFlask/animeko' }}
     runs-on: macos-15-intel
     timeout-minutes: 300
     defaults:
@@ -118,11 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.vlckit.outputs.source-commit }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: ios-vlckit
-          path: ${{ runner.temp }}/vlckit
+          ref: ${{ inputs.source_ref || github.ref }}
 
       - name: Resolve application source
         run: |
@@ -224,8 +146,7 @@ jobs:
         timeout-minutes: 15
         run: |
           python3 .github/scripts/prepare_onnxruntime_ios.py \
-            --output "$RUNNER_TEMP/onnxruntime-ios" --github-env "$GITHUB_ENV" \
-            --vlckit-archive "$RUNNER_TEMP/vlckit/VLCKit.zip"
+            --output "$RUNNER_TEMP/onnxruntime-ios" --github-env "$GITHUB_ENV"
 
       - name: Prepare iOS framework and CocoaPods - upstream tasks
         timeout-minutes: 30
@@ -285,11 +206,7 @@ jobs:
           app="$RUNNER_TEMP/ipa-verification/Payload/Animeko.app"
           codesign --verify --deep --strict "$app"
           bash "$RUNNER_TEMP/verify-arm64.sh" "$app/Animeko"
-          unzip -p "$RUNNER_TEMP/vlckit/VLCKit.zip" 'VLCKit.xcframework/ios-arm64/VLCKit.framework/VLCKit' \
-            > "$RUNNER_TEMP/vlckit/expected"
-          native_uuid=$(xcrun dwarfdump --uuid "$RUNNER_TEMP/vlckit/expected" | awk '{print $2}')
-          embedded_uuid=$(xcrun dwarfdump --uuid "$app/Frameworks/VLCKit.framework/VLCKit" | awk '{print $2}')
-          test -n "$native_uuid" && test "$embedded_uuid" = "$native_uuid"
+          bash "$RUNNER_TEMP/verify-arm64.sh" "$app/Frameworks/Libmpv.framework/Libmpv"
           python3 - <<'PY'
           import datetime
           import hashlib

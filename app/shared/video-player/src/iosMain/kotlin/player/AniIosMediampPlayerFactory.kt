@@ -16,7 +16,7 @@ class AniIosMediampPlayerFactory : MediampPlayerFactory<AniIosMediampPlayer> {
     override fun create(context: Any, parentCoroutineContext: CoroutineContext): AniIosMediampPlayer =
         AniIosMediampPlayer(
             AniAVKitMediampPlayerFactory().create(context, parentCoroutineContext),
-            { AniVlcMediampPlayer(SwiftBridge.createVlcPlayer(), parentCoroutineContext) },
+            { AniMpvMediampPlayer(SwiftBridge.createMpvPlayer(), parentCoroutineContext) },
             parentCoroutineContext,
         )
 }

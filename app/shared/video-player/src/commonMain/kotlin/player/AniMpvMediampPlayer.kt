@@ -11,9 +11,6 @@ package me.him188.ani.app.videoplayer.player
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.resume
 import kotlin.math.abs
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,12 +23,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
-import me.him188.ani.app.platform.VlcAudioOutputEvents
-import me.him188.ani.app.platform.VlcPlayback
-import me.him188.ani.app.platform.VlcPlaybackSnapshot
-import me.him188.ani.app.platform.VlcTrack
-import me.him188.ani.utils.logging.info
-import me.him188.ani.utils.logging.logger
+import me.him188.ani.app.platform.MpvPlayback
+import me.him188.ani.app.platform.MpvPlaybackSnapshot
+import me.him188.ani.app.platform.MpvTrack
 import org.openani.mediamp.AbstractMediampPlayer
 import org.openani.mediamp.ExperimentalMediampApi
 import org.openani.mediamp.InternalForInheritanceMediampApi
@@ -58,40 +52,29 @@ import org.openani.mediamp.metadata.TrackLabel
 import org.openani.mediamp.source.MediaData
 import org.openani.mediamp.source.UriMediaData
 
-/** Adapts native VLC facts to Mediamp's session state machine. */
-class AniVlcMediampPlayer(
-    override val impl: VlcPlayback,
+/** Adapts native mpv facts to Mediamp's session state machine. */
+class AniMpvMediampPlayer(
+    override val impl: MpvPlayback,
     parentCoroutineContext: CoroutineContext,
 ) : AbstractMediampPlayer(parentCoroutineContext) {
-    private companion object {
-        private val logger = logger<AniVlcMediampPlayer>()
-    }
-
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob(parentCoroutineContext[Job]))
     private var session: PlaybackSessionHandle? = null
     private var polling: Job? = null
-    private var appliedRate: Float? = null
-    private var previousObservedRate: Float? = null
-    private var rateChangeTime: Duration? = null
-    private var previousAudioOutputEvents: VlcAudioOutputEvents? = null
-    private val clock = TimeSource.Monotonic.markNow()
-    private var previousReadBytes = -1L
-    private var previousReadTime = 0L
     private val downloadSpeed = MutableStateFlow(NetworkStats.UNKNOWN_SPEED)
     private val volume = MutableStateFlow(1f)
     private val muted = MutableStateFlow(false)
     private val aspectRatio = MutableStateFlow(AspectRatioMode.FIT)
-    private val audio = VlcTracks(
+    private val audio = MpvTracks(
         { track -> AudioTrack(track.id.toString(), track.id.toString(), track.name, listOf(TrackLabel(null, track.name))) },
         { it.id.toInt() },
         impl::selectAudioTrack,
     )
-    private val subtitles = VlcTracks(
+    private val subtitles = MpvTracks(
         { track -> SubtitleTrack(track.id.toString(), track.id.toString(), null, listOf(TrackLabel(null, track.name))) },
         { it.id.toInt() },
         impl::selectSubtitleTrack,
     )
-    val nativeSnapshot = MutableStateFlow<VlcPlaybackSnapshot?>(null)
+    val nativeSnapshot = MutableStateFlow<MpvPlaybackSnapshot?>(null)
     private val playbackSpeed = machinePlaybackSpeed()
 
     override val features = buildPlayerFeatures {
@@ -100,7 +83,7 @@ class AniVlcMediampPlayer(
                 playbackSpeed.set(speed)
                 val current = state.value
                 if (current.mediaStatus == MediaStatus.Ready && current.playWhenReady && current.isBuffering) {
-                    setRateImpl(playbackSpeed.value)
+                    impl.setRate(playbackSpeed.value)
                 }
             }
         })
@@ -114,7 +97,7 @@ class AniVlcMediampPlayer(
             override val bufferedPositionMillis = MutableStateFlow(Buffering.UNKNOWN_POSITION)
         })
         add(AudioLevelController, object : AudioLevelController {
-            override val volume = this@AniVlcMediampPlayer.volume
+            override val volume = this@AniMpvMediampPlayer.volume
             override val maxVolume = 1f
             override val isMute = muted
             override fun setMute(mute: Boolean) {
@@ -149,36 +132,29 @@ class AniVlcMediampPlayer(
         startPositionMillis: Long,
     ): OpenResult {
         val uri = data as? UriMediaData
-            ?: throw PlaybackException(PlaybackErrorCode.IO, "VLC requires a URI media source")
+            ?: throw PlaybackException(PlaybackErrorCode.IO, "mpv requires a URI media source")
         polling?.cancel()
         this.session = session
-        previousObservedRate = null
-        rateChangeTime = null
-        previousAudioOutputEvents = null
-        previousReadBytes = -1
         downloadSpeed.value = NetworkStats.UNKNOWN_SPEED
         try {
-            // Resume seeks share the complete media timeline with audio, video and subtitles.
-            val resumeSeek = startPositionMillis > 0
-            impl.open(uri.uri, uri.headers, 0, playWhenReady && !resumeSeek)
+            val resume = startPositionMillis > 0
+            impl.open(uri.uri, uri.headers, playWhenReady && !resume)
             var ready = try {
                 withTimeout(60_000) {
-                    while (true) {
-                        val snapshot = readNativeSnapshot()
-                        nativeSnapshot.value = snapshot
-                        if (snapshot.status == 4) throw playbackFailure()
-                        if (snapshot.status == 2 || snapshot.status == 3) return@withTimeout snapshot
+                    var snapshot = impl.snapshot()
+                    while (snapshot.status == 1) {
                         delay(50)
+                        snapshot = impl.snapshot()
                     }
-                    @Suppress("UNREACHABLE_CODE")
-                    error("Unreachable")
+                    if (snapshot.status != 2 && snapshot.status != 3) throw playbackFailure()
+                    snapshot
                 }
             } catch (timeout: TimeoutCancellationException) {
-                throw PlaybackException(PlaybackErrorCode.IO, "VLC did not become ready within 60 seconds", timeout)
+                throw PlaybackException(PlaybackErrorCode.IO, "mpv did not open the media within 60 seconds", timeout)
             }
-            if (startPositionMillis > 0 && abs(ready.positionMillis - startPositionMillis) > 2_000) {
+            if (resume && ready.status == 2) {
                 try {
-                    withTimeout(6_000) {
+                    withTimeout(10_000) {
                         suspendCancellableCoroutine<Unit> { continuation ->
                             impl.seekTo(startPositionMillis) {
                                 if (continuation.isActive) continuation.resume(Unit)
@@ -186,29 +162,29 @@ class AniVlcMediampPlayer(
                         }
                     }
                 } catch (timeout: TimeoutCancellationException) {
-                    throw PlaybackException(PlaybackErrorCode.IO, "VLC did not complete the initial seek", timeout)
+                    throw PlaybackException(PlaybackErrorCode.IO, "mpv did not complete the initial seek", timeout)
                 }
-                ready = readNativeSnapshot()
-                if (ready.status == 4) throw playbackFailure()
-                if (abs(ready.positionMillis - startPositionMillis) > 2_000) {
-                    throw PlaybackException(PlaybackErrorCode.IO, "VLC did not reach the initial seek position")
+                ready = impl.snapshot()
+                if (ready.status != 2 || abs(ready.positionMillis - startPositionMillis) > 2_000) {
+                    throw PlaybackException(PlaybackErrorCode.IO, "mpv did not reach the initial seek position")
                 }
-            }
-            appliedRate = ready.rate
-            if (resumeSeek && playWhenReady) {
-                setRateImpl(playbackSpeed.value)
-                impl.play()
-                ready = readNativeSnapshot()
+                if (playWhenReady) {
+                    impl.setRate(playbackSpeed.value)
+                    impl.play()
+                    ready = impl.snapshot()
+                }
             }
             uri.extraFiles.subtitles.forEach { impl.addSubtitle(it.uri) }
             updateMetadata(ready)
             val pollJob = scope.launch {
                 while (session.isValid) {
-                    val snapshot = readNativeSnapshot()
-                    nativeSnapshot.value = snapshot
+                    val snapshot = impl.snapshot()
                     updateMetadata(snapshot)
                     when (snapshot.status) {
-                        3 -> session.notifyEnded()
+                        3 -> {
+                            session.notifyEnded()
+                            break
+                        }
                         4 -> {
                             session.notifyError(playbackFailure())
                             break
@@ -219,7 +195,7 @@ class AniVlcMediampPlayer(
                         }
                     }
                     session.notifyProperties(snapshot.properties())
-                    if (uri.uri.startsWith("http")) updateDownloadSpeed(snapshot.readBytes)
+                    downloadSpeed.value = snapshot.cacheSpeed.takeIf { it >= 0 } ?: NetworkStats.UNKNOWN_SPEED
                     delay(200)
                 }
             }
@@ -241,42 +217,28 @@ class AniVlcMediampPlayer(
 
     override fun playImpl() {
         impl.play()
-        setRateImpl(playbackSpeed.value)
-        session?.reportTransport(readNativeSnapshot().transport())
+        session?.reportTransport(impl.snapshot().transport())
     }
 
     override fun pauseImpl() {
         impl.pause()
-        session?.reportTransport(readNativeSnapshot().transport())
+        session?.reportTransport(impl.snapshot().transport())
     }
 
     override fun seekImpl(positionMillis: Long, seekGeneration: Int) {
         val owner = session ?: return
-        rateChangeTime = null
         impl.seekTo(positionMillis) {
-            val snapshot = readNativeSnapshot()
+            val snapshot = impl.snapshot()
             owner.notifySeekCompleted(seekGeneration, snapshot.positionMillis, snapshot.transport())
         }
     }
 
-    override fun setRateImpl(rate: Float) {
-        if (appliedRate == rate) return
-        val now = clock.elapsedNow()
-        rateChangeTime = now
-        logger.info {
-            "VLC rate requested=$rate clockMillis=${now.inWholeMilliseconds} buffering=${state.value.isBuffering}"
-        }
-        impl.setRate(rate)
-        appliedRate = rate
-    }
+    override fun setRateImpl(rate: Float) = impl.setRate(rate)
 
     override fun stopImpl() {
         session = null
         polling?.cancel()
         polling = null
-        appliedRate = null
-        rateChangeTime = null
-        previousAudioOutputEvents = null
         impl.stop()
         nativeSnapshot.value = null
         audio.update(emptyList(), -1)
@@ -289,88 +251,32 @@ class AniVlcMediampPlayer(
         scope.cancel()
     }
 
-    private fun updateMetadata(snapshot: VlcPlaybackSnapshot) {
+    private fun updateMetadata(snapshot: MpvPlaybackSnapshot) {
         nativeSnapshot.value = snapshot
-        recordPlaybackDiagnostics(snapshot)
-        if (previousObservedRate != snapshot.rate) {
-            previousObservedRate = snapshot.rate
-            logger.info {
-                "VLC rate observed=${snapshot.rate} position=${snapshot.positionMillis} " +
-                        "buffering=${snapshot.buffering} audioFrames=${snapshot.decodedAudioFrames} " +
-                        "videoFrames=${snapshot.decodedVideoFrames}"
-            }
-        }
         audio.update(snapshot.audioTracks, snapshot.selectedAudioTrack)
         subtitles.update(snapshot.subtitleTracks, snapshot.selectedSubtitleTrack)
     }
 
-    private fun recordPlaybackDiagnostics(snapshot: VlcPlaybackSnapshot) {
-        val now = clock.elapsedNow()
-        val elapsed = rateChangeTime?.let { now - it }
-        if (elapsed != null && elapsed < 3.seconds) {
-            logger.info {
-                "VLC rate sample clockMillis=${now.inWholeMilliseconds} " +
-                        "elapsedMillis=${elapsed.inWholeMilliseconds} position=${snapshot.positionMillis} " +
-                        "requested=$appliedRate reported=${snapshot.rate} buffering=${snapshot.buffering}"
-            }
-        } else {
-            rateChangeTime = null
-        }
-
-        val outputEvents = snapshot.audioOutputEvents
-        val previous = previousAudioOutputEvents
-        if (previous != null && outputEvents != previous) {
-            logger.info {
-                "VLC audio output underruns=${outputEvents.underruns - previous.underruns} " +
-                        "flushes=${outputEvents.flushes - previous.flushes} " +
-                        "silenceInsertions=${outputEvents.silenceInsertions - previous.silenceInsertions} " +
-                        "clockMillis=${now.inWholeMilliseconds} position=${snapshot.positionMillis} rate=${snapshot.rate}"
-            }
-        }
-        previousAudioOutputEvents = outputEvents
-    }
-
-    private fun updateDownloadSpeed(bytes: Long) {
-        val now = clock.elapsedNow().inWholeMilliseconds
-        if (previousReadBytes < 0 || bytes < previousReadBytes) {
-            previousReadBytes = bytes
-            previousReadTime = now
-            downloadSpeed.value = NetworkStats.UNKNOWN_SPEED
-        } else if (now - previousReadTime >= 1_000) {
-            downloadSpeed.value = (bytes - previousReadBytes) * 1_000 / (now - previousReadTime)
-            previousReadBytes = bytes
-            previousReadTime = now
-        }
-    }
-
-    private fun playbackFailure() = PlaybackException(PlaybackErrorCode.IO, "VLC could not play the original media")
-
-    /** Direct native playback establishes readiness when opening or terminal events lag. */
-    private fun readNativeSnapshot(): VlcPlaybackSnapshot {
-        val snapshot = impl.snapshot()
-        return if (snapshot.nativePlaying && (snapshot.status == 1 || snapshot.status == 3)) {
-            snapshot.copy(status = 2, buffering = snapshot.status != 1 && snapshot.buffering)
-        } else snapshot
-    }
+    private fun playbackFailure() = PlaybackException(PlaybackErrorCode.IO, "mpv could not play the original media")
 }
 
-private fun VlcPlaybackSnapshot.transport() = TransportSnapshot(playWhenReady, buffering)
-private fun VlcPlaybackSnapshot.properties() = MediaProperties(
+private fun MpvPlaybackSnapshot.transport() = TransportSnapshot(playWhenReady, buffering)
+private fun MpvPlaybackSnapshot.properties() = MediaProperties(
     durationMillis = durationMillis.takeIf { it > 0 },
     videoWidth = videoWidth.takeIf { it > 0 },
     videoHeight = videoHeight.takeIf { it > 0 },
 )
 
 @OptIn(InternalForInheritanceMediampApi::class)
-private class VlcTracks<T>(
-    private val convert: (VlcTrack) -> T,
+private class MpvTracks<T>(
+    private val convert: (MpvTrack) -> T,
     private val id: (T) -> Int,
     private val selectNative: (Int) -> Unit,
 ) : TrackGroup<T> {
     override val candidates = MutableStateFlow<List<T>>(emptyList())
     override val selected = MutableStateFlow<T?>(null)
 
-    fun update(tracks: List<VlcTrack>, selectedId: Int) {
+    fun update(tracks: List<MpvTrack>, selectedId: Int) {
         candidates.value = tracks.filter { it.id >= 0 }.map(convert)
         selected.value = candidates.value.firstOrNull { id(it) == selectedId }
     }

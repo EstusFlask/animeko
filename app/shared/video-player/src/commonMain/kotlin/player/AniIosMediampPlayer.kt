@@ -55,15 +55,15 @@ import org.openani.mediamp.metadata.SubtitleTrack
 import org.openani.mediamp.metadata.TrackGroup
 import org.openani.mediamp.source.MediaData
 
-/** Keeps web playback on AVKit and routes explicitly marked original files to VLC. */
+/** Keeps web playback on AVKit and routes explicitly marked original files to mpv. */
 class AniIosMediampPlayer(
     val avkit: MediampPlayer,
-    private val createVlc: () -> MediampPlayer,
+    private val createMpv: () -> MediampPlayer,
     parentCoroutineContext: CoroutineContext,
 ) : MediampPlayer by avkit {
     val currentPlayer = MutableStateFlow(avkit)
     private val scope = CoroutineScope(parentCoroutineContext + SupervisorJob(parentCoroutineContext[Job]) + avkit.mainDispatcher)
-    private var vlc: MediampPlayer? = null
+    private var mpv: MediampPlayer? = null
     private var closed = false
     override val impl get() = currentPlayer.value.impl
     override val state = switchingState { it.state }
@@ -139,7 +139,7 @@ class AniIosMediampPlayer(
                 return@withContext
             }
             val next = if (IOS_ORIGINAL_FILE_PLAYBACK_OPTION in data.options) {
-                vlc ?: createVlc().also { vlc = it; forwardEvents(it) }
+                mpv ?: createMpv().also { mpv = it; forwardEvents(it) }
             } else avkit
             if (currentPlayer.value !== next) {
                 currentPlayer.value.stopPlayback()
@@ -173,7 +173,7 @@ class AniIosMediampPlayer(
             if (closed) return@launch
             closed = true
             avkit.close()
-            vlc?.close()
+            mpv?.close()
             scope.cancel()
         }
     }

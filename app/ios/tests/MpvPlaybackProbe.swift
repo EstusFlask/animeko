@@ -1,0 +1,154 @@
+/*
+ * Copyright (C) 2026 OpenAni and contributors.
+ * Use of this source code is governed by the GNU AGPLv3 license.
+ */
+
+import UIKit
+
+@main
+final class MpvPlaybackProbeApp: UIResponder, UIApplicationDelegate {}
+
+final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+    private let player = MpvPlayer()
+
+    func scene(
+        _ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions
+    ) {
+        guard let scene = scene as? UIWindowScene else { return }
+        let host = UIViewController()
+        host.view = player.view
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        self.window = window
+        Task { @MainActor in await run() }
+    }
+
+    @MainActor
+    private func run() async {
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        do {
+            let fixture = CommandLine.arguments.dropFirst().first.flatMap(URL.init(string:))
+                ?? Bundle.main.url(forResource: "probe", withExtension: "mkv")
+            guard let fixture,
+                  let subtitle = Bundle.main.url(forResource: "probe", withExtension: "srt") else {
+                throw ProbeFailure("Test fixture is missing")
+            }
+            player.open(fixture, headers: ["X-Probe": "mpv-range"], playWhenReady: false)
+            try await waitFor("Opening a complete timeline") {
+                self.player.state.status == .ready && self.player.state.duration > 30
+            }
+            try await waitFor("Video dimensions and embedded tracks") {
+                self.player.state.width == 320 && self.player.state.height == 180
+                    && self.player.state.tracks.filter { $0.type == "audio" }.count == 2
+                    && self.player.state.tracks.contains { $0.type == "sub" }
+            }
+            var resumed = false
+            player.seek(to: 6_000) { resumed = true }
+            try await waitFor("Seeking before saved-position playback") {
+                resumed && abs(self.player.state.position - 6) < 0.3 && self.player.state.paused
+            }
+            player.play()
+            try await waitFor("Resuming without a second user action") {
+                self.player.state.position > 6.4 && !self.player.state.paused
+            }
+            guard player.addSubtitle(subtitle.absoluteString) else {
+                throw ProbeFailure("External subtitle could not be opened")
+            }
+            try await waitFor("Selecting an external subtitle") {
+                self.player.state.tracks.contains { $0.type == "sub" && $0.selected && $0.name.contains("probe") }
+                    || self.player.state.tracks.filter { $0.type == "sub" }.count >= 2
+            }
+            let audio = player.state.tracks.filter { $0.type == "audio" }
+            if let alternate = audio.first(where: { !$0.selected }), let original = audio.first(where: \.selected) {
+                player.selectAudio(alternate.id)
+                try await waitFor("Selecting a second audio track") {
+                    self.player.state.tracks.contains { $0.type == "audio" && $0.id == alternate.id && $0.selected }
+                }
+                player.selectAudio(original.id)
+                try await waitFor("Restoring the original audio track") {
+                    self.player.state.tracks.contains { $0.type == "audio" && $0.id == original.id && $0.selected }
+                }
+            } else {
+                throw ProbeFailure("No active audio track")
+            }
+            if fixture.isFileURL { try await Task.sleep(nanoseconds: 2_200_000_000) }
+
+            var fastResponse = [Int]()
+            var normalResponse = [Int]()
+            for _ in 0..<3 {
+                player.setSpeed(2.5)
+                fastResponse.append(try await waitForPace(2.5))
+                player.setSpeed(1)
+                normalResponse.append(try await waitForPace(1))
+            }
+            for _ in 0..<4 {
+                player.setSpeed(2.5)
+                try await Task.sleep(nanoseconds: 240_000_000)
+                player.setSpeed(1)
+                try await Task.sleep(nanoseconds: 180_000_000)
+            }
+            normalResponse.append(try await waitForPace(1))
+            if fixture.isFileURL { try await Task.sleep(nanoseconds: 2_200_000_000) }
+            var sought = false
+            player.seek(to: 16_000) {}
+            player.seek(to: 20_000) { sought = true }
+            try await waitFor("Continuing playback after dragging") {
+                sought && !self.player.state.paused && self.player.state.position >= 20.35
+            }
+            player.pause()
+            let result: [String: Any] = [
+                "position": player.state.position, "duration": player.state.duration,
+                "width": player.state.width, "height": player.state.height,
+                "fastStartMillis": fastResponse, "normalStartMillis": normalResponse,
+                "audioTracks": audio.count,
+                "subtitleTracks": player.state.tracks.filter { $0.type == "sub" }.count,
+                "droppedFrames": player.state.droppedFrames,
+            ]
+            let data = try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])
+            try data.write(to: documents.appendingPathComponent("result.json"), options: .atomic)
+        } catch {
+            try? String(describing: error).write(
+                to: documents.appendingPathComponent("error.txt"), atomically: true, encoding: .utf8
+            )
+        }
+    }
+
+    @MainActor
+    private func waitForPace(_ target: Double) async throws -> Int {
+        let start = ProcessInfo.processInfo.systemUptime
+        var samples = [(time: Double, position: Double)]()
+        while ProcessInfo.processInfo.systemUptime - start < 1.4 {
+            let now = ProcessInfo.processInfo.systemUptime
+            let position = player.state.position
+            samples.append((now, position))
+            if let left = samples.last(where: { now - $0.time >= 0.32 }),
+               player.state.speed == target,
+               abs((position - left.position) / (now - left.time) - target) <= 0.28 {
+                let response = Int(((left.time - start) * 1000).rounded())
+                guard response <= 800 else {
+                    throw ProbeFailure("Playback took \(response) ms to reach \(target)x")
+                }
+                return response
+            }
+            try await Task.sleep(nanoseconds: 30_000_000)
+        }
+        throw ProbeFailure("Playback did not reach \(target)x")
+    }
+
+    @MainActor
+    private func waitFor(_ label: String, seconds: Double = 15, condition: () -> Bool) async throws {
+        let end = ProcessInfo.processInfo.systemUptime + seconds
+        while !condition() {
+            guard player.state.status != .failed else { throw ProbeFailure("\(label): mpv reported an error") }
+            guard ProcessInfo.processInfo.systemUptime < end else { throw ProbeFailure("\(label): timed out") }
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+    }
+}
+
+private struct ProbeFailure: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}

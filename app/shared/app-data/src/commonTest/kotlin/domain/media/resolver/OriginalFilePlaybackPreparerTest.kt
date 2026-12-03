@@ -15,7 +15,7 @@ import io.ktor.http.Url
 import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
@@ -28,10 +28,10 @@ import me.him188.ani.app.domain.media.hls.HlsProxyServer
 import me.him188.ani.app.domain.media.hls.HlsProxyServerFactory
 import org.openani.mediamp.source.UriMediaData
 
-class VlcOriginalPlaybackPreparerTest {
+class OriginalFilePlaybackPreparerTest {
     @Test
     fun `original file with supported headers does not start a downloader or relay`() = runTest {
-        val preparer = VlcOriginalPlaybackPreparer(
+        val preparer = OriginalFilePlaybackPreparer(
             serverFactory = { error("Unexpected byte relay") },
             clientFactory = { error("Unexpected HTTP client") },
         )
@@ -41,12 +41,14 @@ class VlcOriginalPlaybackPreparerTest {
 
     @Test
     fun `Emby token already in the URL permits direct native HTTP`() = runTest {
-        val preparer = VlcOriginalPlaybackPreparer(
+        val preparer = OriginalFilePlaybackPreparer(
             serverFactory = { error("Unexpected byte relay") }, clientFactory = { error("Unexpected HTTP client") },
         )
         val data = UriMediaData("https://emby.test/video.mkv?api_key=token%2Bvalue", mapOf("X-Emby-Token" to "token+value"))
-        assertSame(data, preparer.prepare(data).data)
-        assertFalse(vlcCanSendHeaders(UriMediaData(data.uri, mapOf("X-Emby-Token" to "different"))))
+        val prepared = preparer.prepare(data).data as UriMediaData
+        assertEquals(data.uri, prepared.uri)
+        assertEquals(emptyMap(), prepared.headers)
+        assertNull(directOriginalHeaders(UriMediaData(data.uri, mapOf("X-Emby-Token" to "different"))))
     }
 
     @Test
@@ -62,7 +64,7 @@ class VlcOriginalPlaybackPreparerTest {
                 HttpHeaders.ContentLength to listOf("4"),
             ))
         }) { followRedirects = false }
-        val prepared = VlcOriginalPlaybackPreparer(HlsProxyServerFactory { server }, { client }).prepare(
+        val prepared = OriginalFilePlaybackPreparer(HlsProxyServerFactory { server }, { client }).prepare(
             UriMediaData("https://dav.test/original.mkv", mapOf(HttpHeaders.Authorization to "Basic credential"), options = listOf("original")),
         )
         try {
@@ -98,7 +100,7 @@ class VlcOriginalPlaybackPreparerTest {
                 respond("data", HttpStatusCode.PartialContent)
             }
         }) { followRedirects = false }
-        val prepared = VlcOriginalPlaybackPreparer(HlsProxyServerFactory { server }, { client }).prepare(UriMediaData(
+        val prepared = OriginalFilePlaybackPreparer(HlsProxyServerFactory { server }, { client }).prepare(UriMediaData(
             "https://dav.test/original.mkv",
             mapOf(HttpHeaders.Authorization to "Basic credential", "X-Private-Token" to "secret", HttpHeaders.UserAgent to "Player"),
         ))
