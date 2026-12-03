@@ -94,21 +94,24 @@ def main():
                 raise RuntimeError(failure.read_text())
             if not result.exists():
                 raise RuntimeError("Probe did not write a result")
-            rendered = run("xcrun", "simctl", "io", device, "screenshot", "-", capture_output=True)
-            pixels = subprocess.run(
-                ["ffmpeg", "-v", "error", "-f", "image2pipe", "-i", "-", "-vf", "scale=96:72",
-                 "-pix_fmt", "rgb24", "-f", "rawvideo", "-"],
-                input=rendered, capture_output=True, check=True,
-            ).stdout
+            report = json.loads(result.read_text())
+            report_path = args.output / "result.json"
+            report_path.write_text(json.dumps(report, indent=2) + "\n")
+            screenshot = args.output / "playback.png"
+            run("xcrun", "simctl", "io", device, "screenshot", screenshot)
+            pixels = run(
+                "ffmpeg", "-v", "error", "-threads", "1", "-filter_threads", "1", "-i", screenshot,
+                "-vf", "scale=96:72", "-frames:v", "1", "-c:v", "rawvideo", "-threads:v", "1",
+                "-pix_fmt", "rgb24", "-f", "rawvideo", "-", stdout=subprocess.PIPE,
+            )
             colored = sum(
                 max(pixels[i:i+3]) - min(pixels[i:i+3]) > 40 for i in range(0, len(pixels), 3)
             )
             if colored < 1000:
                 raise RuntimeError(f"Expected continuous video on screen; found {colored} colored pixels")
-            report = json.loads(result.read_text())
             report["coloredPixels"] = colored
             text = json.dumps(report, indent=2)
-            (args.output / "result.json").write_text(text + "\n")
+            report_path.write_text(text + "\n")
             print(text, flush=True)
         finally:
             server.shutdown()
