@@ -237,14 +237,15 @@ def check_vlc_output(report, trace, audio_log):
             transitions.append(None)
     print(f"  Rendered video, ms to first 250 ms window: {transitions}", flush=True)
     release_gaps = []
-    for command in commands:
+    for i, command in enumerate(commands):
         if command["rate"] != 1:
             continue
         release = command["uptime"]
-        left = max(0, bisect_left(times, release) - 1)
-        right = min(len(times), bisect_left(times, release + .65) + 1)
-        intervals = [times[i + 1] - times[i] for i in range(left, right - 1)]
-        intervals.append(max(0, release + .65 - times[right - 1]) if right else .65)
+        end = min(release + 1.5, commands[i + 1]["uptime"]) if i + 1 < len(commands) else release + 1.5
+        left = bisect_left(times, release)
+        right = bisect_left(times, end)
+        boundaries = [times[left - 1] if left else release, *times[left:right], end]
+        intervals = [right - left for left, right in zip(boundaries, boundaries[1:])]
         release_gaps.append(round(max(intervals) * 1000))
     print(f"  Longest frame gap after each release: {release_gaps} ms", flush=True)
     if any(delay is None or delay > 850 for delay in transitions):
@@ -259,8 +260,8 @@ def check_vlc_output(report, trace, audio_log):
         raise RuntimeError("VLC video drifted from the audio clock by more than 100 ms at p95")
 
     log = audio_log.read_text(errors="replace")
-    if 'using audio output module "audiounit_ios"' not in log:
-        raise RuntimeError("VLC did not open the AudioUnit output")
+    if 'using audio output module "avsamplebuffer"' not in log:
+        raise RuntimeError("VLC did not open the AVSampleBuffer audio output")
     if "using clock source: 'audio'" not in log:
         raise RuntimeError("VLC did not use the audio clock")
     events = ("underrun of ", "flushing buffers", "playing silence")
@@ -304,7 +305,7 @@ def main():
                     print(report, flush=True)
                     audio = list(rendered_samples(output / f"{mode}-native-clock.jsonl", "audio"))
                     if not any(position >= 12 for _, position, _ in audio):
-                        raise RuntimeError("AudioUnit did not report rendering audio at the seek target")
+                        raise RuntimeError("VLC did not report rendering audio at the seek target")
                 else:
                     summarize(report)
                     if mode != "avkit":

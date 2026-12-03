@@ -5,6 +5,7 @@
  */
 
 import AVFoundation
+import Darwin
 import UIKit
 import VLCKit
 
@@ -148,7 +149,8 @@ final class VlcRateProbeScene: UIResponder, UIWindowSceneDelegate {
         let elapsed = now - startedAt
         if nextRate < schedule.count && elapsed >= schedule[nextRate].0 {
             let target = schedule[nextRate].1
-            requests.append(RateChange(elapsed: elapsed, uptime: now, rate: target))
+            let traceTime = Double(clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1_000_000_000
+            requests.append(RateChange(elapsed: elapsed, uptime: traceTime, rate: target))
             av?.rate = target
             vlc?.rate = target
             nextRate += 1
