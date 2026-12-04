@@ -104,12 +104,17 @@ def main():
                 "-vf", "scale=96:72", "-frames:v", "1", "-c:v", "rawvideo", "-threads:v", "1",
                 "-pix_fmt", "rgb24", "-f", "rawvideo", "-", stdout=subprocess.PIPE,
             )
-            colored = sum(
+            colored = [
                 max(pixels[i:i+3]) - min(pixels[i:i+3]) > 40 for i in range(0, len(pixels), 3)
-            )
-            if colored < 1000:
-                raise RuntimeError(f"Expected continuous video on screen; found {colored} colored pixels")
-            report["coloredPixels"] = colored
+            ]
+            colored_pixels = sum(colored)
+            if colored_pixels < 1000:
+                raise RuntimeError(f"Expected continuous video on screen; found {colored_pixels} colored pixels")
+            expanded_pixels = sum(colored[y * 96 + x] for y in range(28, 44) for x in range(77, 92))
+            if expanded_pixels < 40:
+                raise RuntimeError(f"Paused video did not expand with its viewport; found {expanded_pixels} colored pixels on the right")
+            report["coloredPixels"] = colored_pixels
+            report["expandedRightPixels"] = expanded_pixels
             text = json.dumps(report, indent=2)
             report_path.write_text(text + "\n")
             print(text, flush=True)
