@@ -50,6 +50,9 @@ final class MpvPlayer {
     private var volume: Float = 1
     private var muted = false
     private var aspect: Int32 = 0
+    private var hidesNativeSubtitles = false
+
+    private static let bitmapSubtitleCodecs: Set<String> = ["dvd_subtitle", "hdmv_pgs_subtitle", "dvb_subtitle", "xsub"]
 
     init() {
         view.backgroundColor = .black
@@ -135,6 +138,7 @@ final class MpvPlayer {
         activeSeek = nil
         nextSeek = nil
         sawSeekEvent = false
+        hidesNativeSubtitles = false
         state = State()
         playWhenReady = false
         let oldSurface = surface
@@ -180,6 +184,17 @@ final class MpvPlayer {
     func selectSubtitle(_ id: Int32) { set("sid", id >= 0 ? String(id) : "no") }
     func setSubtitleDelay(_ seconds: Double) { set("sub-delay", String(seconds)) }
 
+    func readSubtitleText(capture: Bool) -> String {
+        guard let client else { return "" }
+        let codec = capture ? stringProperty("current-tracks/sub/codec", on: client) : nil
+        let shouldHide = codec.map { !Self.bitmapSubtitleCodecs.contains($0) } ?? false
+        if shouldHide != hidesNativeSubtitles {
+            guard mpv_set_property_string(client, "sub-visibility", shouldHide ? "no" : "yes") >= 0 else { return "" }
+            hidesNativeSubtitles = shouldHide
+        }
+        return shouldHide ? stringProperty("sub-text", on: client) ?? "" : ""
+    }
+
     func addSubtitle(_ uri: String) -> Bool {
         let path = URL(string: uri).flatMap { $0.isFileURL ? $0.path : nil } ?? uri
         return command(["sub-add", path, "select"])
@@ -187,6 +202,12 @@ final class MpvPlayer {
 
     private func set(_ property: String, _ value: String) {
         if let client { mpv_set_property_string(client, property, value) }
+    }
+
+    private func stringProperty(_ property: String, on handle: OpaquePointer) -> String? {
+        guard let value = mpv_get_property_string(handle, property) else { return nil }
+        defer { mpv_free(value) }
+        return String(cString: value)
     }
 
     private func startPendingSeek() {

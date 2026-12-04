@@ -9,6 +9,8 @@
 
 package me.him188.ani.app.videoplayer.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -23,16 +25,19 @@ import androidx.compose.ui.viewinterop.UIKitView
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import me.him188.ani.app.data.models.preference.SubtitleTextConversion
-import me.him188.ani.app.platform.SwiftBridge
 import me.him188.ani.app.platform.ISwiftMpvPlayer
+import me.him188.ani.app.platform.SwiftBridge
 import me.him188.ani.app.videoplayer.player.AniAVKitMediampPlayer
-import me.him188.ani.app.videoplayer.player.AniMpvMediampPlayer
 import me.him188.ani.app.videoplayer.player.AniIosMediampPlayer
+import me.him188.ani.app.videoplayer.player.AniMpvMediampPlayer
 import me.him188.ani.app.videoplayer.subtitle.LocalSubtitleAppearance
 import me.him188.ani.app.videoplayer.subtitle.LocalSubtitleDelayMillis
 import me.him188.ani.app.videoplayer.subtitle.LocalSubtitleSafeArea
 import me.him188.ani.app.videoplayer.subtitle.LocalSubtitleTextConversion
+import me.him188.ani.app.videoplayer.subtitle.SubtitleTextOverlay
 import me.him188.ani.app.videoplayer.subtitle.rememberConvertedSubtitleText
 import org.openani.mediamp.MediampPlayer
 import org.openani.mediamp.features.AspectRatioMode
@@ -62,8 +67,26 @@ actual fun VideoPlayer(
         val native = player.impl as ISwiftMpvPlayer
         val subtitleDelay = LocalSubtitleDelayMillis.current
         val selectedSubtitle by player.subtitleTracks!!.selected.collectAsState()
+        val capture = LocalSubtitleAppearance.current.requiresTextOverlay ||
+                LocalSubtitleTextConversion.current != SubtitleTextConversion.ORIGINAL
+        var text by remember(native) { mutableStateOf("") }
         LaunchedEffect(native, subtitleDelay, selectedSubtitle) { native.setSubtitleDelay(subtitleDelay) }
-        UIKitView(factory = { native.view }, modifier = modifier)
+        LaunchedEffect(native, capture, selectedSubtitle) {
+            if (!capture || selectedSubtitle == null) return@LaunchedEffect
+            try {
+                while (isActive) {
+                    text = native.readSubtitleText(capture = true)
+                    delay(50)
+                }
+            } finally {
+                text = ""
+                native.readSubtitleText(capture = false)
+            }
+        }
+        Box(modifier) {
+            UIKitView(factory = { native.view }, modifier = Modifier.fillMaxSize())
+            if (capture && selectedSubtitle != null) SubtitleTextOverlay(text)
+        }
         return
     }
     check(player is AniAVKitMediampPlayer) { "MediampPlayer in iOS must be AniAVKitMediampPlayer, but got $player" }
