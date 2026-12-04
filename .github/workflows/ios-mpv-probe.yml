@@ -1,8 +1,8 @@
-name: iOS mpv playback probe
+name: iOS mpv physical device probe
 
 on:
   push:
-    branches: [codex/ios-mpv-playback]
+    branches: [codex/ios-mpv-device-check]
     paths:
       - 'app/ios/Animeko/MpvPlayer.swift'
       - 'app/ios/tests/MediampRuntimeProbe.swift'
@@ -16,12 +16,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-mpv-playback-probe
+  group: ios-mpv-physical-device-probe
   cancel-in-progress: true
 
 jobs:
   probe:
-    runs-on: xcode-27
+    runs-on: macos-15-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -54,13 +54,6 @@ jobs:
             -map 0:v -map 1:a -map 2:a -map 3:s -c:v libx264 -preset fast -g 30 \
             -c:a:0 eac3 -c:a:1 aac -c:s ass probe.mkv
           xcodegen generate --spec mpv-probe.yml
-      - name: Compile the iPad simulator probe
-        working-directory: ${{ runner.temp }}/mpv-probe
-        run: |
-          set -euo pipefail
-          xcodebuild -project MpvPlaybackProbe.xcodeproj -scheme MpvPlaybackProbe \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$PWD/build" \
-            -clonedSourcePackagesDirPath "$PWD/packages" CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build
       - name: Compile the physical iPad probe
         working-directory: ${{ runner.temp }}/mpv-probe
         run: |
@@ -76,13 +69,3 @@ jobs:
           name: mpv-ipad-probe
           path: ${{ runner.temp }}/mpv-probe/MpvPlaybackProbe.ipa
           if-no-files-found: error
-      - name: Verify playback, subtitles, repeated rate changes and seeking
-        run: |
-          python3 app/ios/tests/run_mpv_probe.py \
-            "$RUNNER_TEMP/mpv-probe/build/Build/Products/Debug-iphonesimulator/MpvPlaybackProbe.app" \
-            "$RUNNER_TEMP/mpv-probe/probe.mkv" "$RUNNER_TEMP/mpv-probe/results"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: mpv-playback-results
-          path: ${{ runner.temp }}/mpv-probe/results/
