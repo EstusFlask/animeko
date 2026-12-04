@@ -45,6 +45,16 @@ jobs:
             -o "$RUNNER_TEMP/mediamp.zip"
           cp app/ios/Animeko/MpvPlayer.swift app/ios/tests/{MediampRuntimeProbe.swift,MpvPlaybackProbe.swift,mpv-probe.yml} "$RUNNER_TEMP/mpv-probe"
           cd "$RUNNER_TEMP/mpv-probe"
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("MpvPlayer.swift")
+          source = path.read_text()
+          anchor = '            ("cache", "yes"),'
+          assert source.count(anchor) == 1
+          option = '            ("audio-buffer", ProcessInfo.processInfo.environment["MPV_PROBE_AUDIO_BUFFER"] ?? "0.08"),\n'
+          path.write_text(source.replace(anchor, option + anchor))
+          PY
           unzip -q "$RUNNER_TEMP/mediamp.zip"
           test -f MediampFFmpegKit.xcframework/Info.plist
           printf '1\n00:00:00,000 --> 00:00:35,000\nmpv probe subtitle\n' > probe.srt
@@ -76,11 +86,17 @@ jobs:
           name: mpv-ipad-probe
           path: ${{ runner.temp }}/mpv-probe/MpvPlaybackProbe.ipa
           if-no-files-found: error
-      - name: Verify playback, subtitles, repeated rate changes and seeking
+      - name: Compare speed transitions at 200 ms and 80 ms of audio buffering
         run: |
-          python3 app/ios/tests/run_mpv_probe.py \
-            "$RUNNER_TEMP/mpv-probe/build/Build/Products/Debug-iphonesimulator/MpvPlaybackProbe.app" \
-            "$RUNNER_TEMP/mpv-probe/probe.mkv" "$RUNNER_TEMP/mpv-probe/results"
+          set -euo pipefail
+          root="$RUNNER_TEMP/mpv-probe"
+          for trial in 1 2; do
+            for buffer in 0.2 0.08; do
+              python3 app/ios/tests/run_mpv_probe.py \
+                "$root/build/Build/Products/Debug-iphonesimulator/MpvPlaybackProbe.app" \
+                "$root/probe.mkv" "$root/results/$buffer-$trial" --audio-buffer "$buffer"
+            done
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

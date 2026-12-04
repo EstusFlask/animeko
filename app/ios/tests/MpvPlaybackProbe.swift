@@ -99,21 +99,16 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
             _ = try await waitForPace(1, startingAt: resumedPosition)
             if fixture.isFileURL { try await Task.sleep(nanoseconds: 2_200_000_000) }
 
-            var fastResponse = [Int]()
-            var normalResponse = [Int]()
+            var rateTransitions = [[String: Any]]()
             for _ in 0..<3 {
-                player.setSpeed(2.5)
-                fastResponse.append(try await waitForPace(2.5))
-                player.setSpeed(1)
-                normalResponse.append(try await waitForPace(1))
+                rateTransitions.append(try await measureRateChange(to: 2.5, for: 0.75, checkSettledPace: true))
+                rateTransitions.append(try await measureRateChange(to: 1, for: 0.75, checkSettledPace: true))
             }
             for _ in 0..<4 {
-                player.setSpeed(2.5)
-                try await Task.sleep(nanoseconds: 240_000_000)
-                player.setSpeed(1)
-                try await Task.sleep(nanoseconds: 180_000_000)
+                rateTransitions.append(try await measureRateChange(to: 2.5, for: 0.24))
+                rateTransitions.append(try await measureRateChange(to: 1, for: 0.18))
             }
-            normalResponse.append(try await waitForPace(1))
+            _ = try await waitForPace(1)
             if fixture.isFileURL { try await Task.sleep(nanoseconds: 2_200_000_000) }
             var sought = false
             var supersededSeekCompleted = false
@@ -135,7 +130,8 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
             let result: [String: Any] = [
                 "position": player.state.position, "duration": player.state.duration,
                 "width": player.state.width, "height": player.state.height,
-                "fastStartMillis": fastResponse, "normalStartMillis": normalResponse,
+                "audioBufferSeconds": ProcessInfo.processInfo.environment["MPV_PROBE_AUDIO_BUFFER"] ?? "0.08",
+                "rateTransitions": rateTransitions,
                 "audioTracks": audio.count,
                 "subtitleTracks": player.state.tracks.filter { $0.type == "sub" }.count,
                 "droppedFrames": player.state.droppedFrames,
@@ -149,6 +145,50 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
             try? String(describing: error).write(
                 to: documents.appendingPathComponent("error.txt"), atomically: true, encoding: .utf8
             )
+        }
+    }
+
+    @MainActor
+    private func measureRateChange(to rate: Float, for duration: Double, checkSettledPace: Bool = false) async throws -> [String: Any] {
+        let start = ProcessInfo.processInfo.systemUptime
+        let initialPosition = player.state.position
+        var lastPosition = initialPosition
+        var furthestPosition = initialPosition
+        var lastChange = start
+        var longestGap = 0.0
+        var furthestBackward = 0.0
+        var firstAdvance: Double?
+        var samples = [(time: start, position: initialPosition)]
+        player.setSpeed(rate)
+        while true {
+            let now = ProcessInfo.processInfo.systemUptime
+            let position = player.state.position
+            furthestBackward = max(furthestBackward, furthestPosition - position)
+            furthestPosition = max(furthestPosition, position)
+            if position != lastPosition {
+                longestGap = max(longestGap, now - lastChange)
+                lastChange = now
+                lastPosition = position
+            }
+            if firstAdvance == nil && position > initialPosition { firstAdvance = now - start }
+            samples.append((now, position))
+            if now - start >= duration {
+                if checkSettledPace {
+                    let recent = samples.last { now - $0.time >= 0.40 } ?? samples[0]
+                    let pace = (position - recent.position) / (now - recent.time)
+                    guard player.state.speed == Double(rate), abs(pace - Double(rate)) < 0.35 else {
+                        throw ProbeFailure("Playback did not settle at \(rate)x (measured \(pace)x)")
+                    }
+                }
+                longestGap = max(longestGap, now - lastChange)
+                return [
+                    "rate": rate, "holdMillis": Int((duration * 1000).rounded()),
+                    "firstAdvanceMillis": Int(((firstAdvance ?? (now - start)) * 1000).rounded()),
+                    "longestPositionGapMillis": Int((longestGap * 1000).rounded()),
+                    "backwardMillis": Int((furthestBackward * 1000).rounded()),
+                ]
+            }
+            try await Task.sleep(nanoseconds: 10_000_000)
         }
     }
 

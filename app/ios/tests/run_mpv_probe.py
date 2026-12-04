@@ -3,6 +3,7 @@
 import argparse
 import http.server
 import json
+import os
 from pathlib import Path
 import re
 import struct
@@ -69,6 +70,7 @@ def main():
     parser.add_argument("fixture", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--device")
+    parser.add_argument("--audio-buffer", choices=("0.2", "0.08"), default="0.08")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     device = args.device or ipad()["udid"]
@@ -87,7 +89,8 @@ def main():
         try:
             run("xcrun", "simctl", "launch", "--terminate-running-process",
                 f"--stdout={args.output / 'stdout.log'}", f"--stderr={args.output / 'stderr.log'}", device, BUNDLE_ID,
-                f"http://127.0.0.1:{server.server_port}/Videos/probe/stream.mkv?static=true")
+                f"http://127.0.0.1:{server.server_port}/Videos/probe/stream.mkv?static=true",
+                env={**os.environ, "SIMCTL_CHILD_MPV_PROBE_AUDIO_BUFFER": args.audio_buffer})
             deadline = time.monotonic() + 100
             while time.monotonic() < deadline and not result.exists() and not failure.exists():
                 time.sleep(.25)
@@ -96,6 +99,8 @@ def main():
             if not result.exists():
                 raise RuntimeError("Probe did not write a result")
             report = json.loads(result.read_text())
+            if report["audioBufferSeconds"] != args.audio_buffer:
+                raise RuntimeError(f"Expected {args.audio_buffer}s audio buffer, got {report['audioBufferSeconds']}s")
             report_path = args.output / "result.json"
             report_path.write_text(json.dumps(report, indent=2) + "\n")
             screenshot = args.output / "playback.png"
