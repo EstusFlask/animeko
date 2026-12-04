@@ -92,6 +92,11 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
             } else {
                 throw ProbeFailure("No active audio track")
             }
+            player.pause()
+            try await Task.sleep(nanoseconds: 400_000_000)
+            let resumedPosition = player.state.position
+            player.play()
+            _ = try await waitForPace(1, startingAt: resumedPosition)
             if fixture.isFileURL { try await Task.sleep(nanoseconds: 2_200_000_000) }
 
             var fastResponse = [Int]()
@@ -116,6 +121,7 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
             try await waitFor("Continuing playback after dragging") {
                 sought && !self.player.state.paused && self.player.state.position >= 20.35
             }
+            _ = try await waitForPace(1, startingAt: 20)
             player.pause()
             try await Task.sleep(nanoseconds: 300_000_000)
             let pausedPosition = player.state.position
@@ -145,12 +151,17 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
     }
 
     @MainActor
-    private func waitForPace(_ target: Double) async throws -> Int {
+    private func waitForPace(_ target: Double, startingAt positionFloor: Double? = nil) async throws -> Int {
         let start = ProcessInfo.processInfo.systemUptime
         var samples = [(time: Double, position: Double)]()
+        var furthestPosition = positionFloor ?? player.state.position
         while ProcessInfo.processInfo.systemUptime - start < 1.4 {
             let now = ProcessInfo.processInfo.systemUptime
             let position = player.state.position
+            guard position >= furthestPosition - 0.04 else {
+                throw ProbeFailure("Playback moved back from \(furthestPosition) to \(position) at \(target)x")
+            }
+            furthestPosition = max(furthestPosition, position)
             samples.append((now, position))
             if let left = samples.last(where: { now - $0.time >= 0.32 }),
                player.state.speed == target,
