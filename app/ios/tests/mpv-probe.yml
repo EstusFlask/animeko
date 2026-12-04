@@ -7,6 +7,17 @@ packages:
     url: https://github.com/mpvkit/MPVKit.git
     exactVersion: 1.0.0
 targets:
+  MediampRuntimeProbe:
+    type: framework
+    platform: iOS
+    sources: [MediampRuntimeProbe.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.animeko.mpv-playback-probe.conversion-runtime
+        GENERATE_INFOPLIST_FILE: 'YES'
+        SWIFT_VERSION: '5.0'
+    dependencies:
+      - framework: MediampFFmpegKit.xcframework
   MpvPlaybackProbe:
     type: application
     platform: iOS
@@ -23,6 +34,10 @@ targets:
         SWIFT_VERSION: '5.0'
         TARGETED_DEVICE_FAMILY: '1,2'
     dependencies:
+      - target: MediampRuntimeProbe
+      - framework: MediampFFmpegKit.xcframework
+        embed: true
+        link: false
       - package: MPVKit
         product: MPVKit
     info:

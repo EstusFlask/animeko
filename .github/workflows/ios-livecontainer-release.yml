@@ -207,6 +207,13 @@ jobs:
           codesign --verify --deep --strict "$app"
           bash "$RUNNER_TEMP/verify-arm64.sh" "$app/Animeko"
           bash "$RUNNER_TEMP/verify-arm64.sh" "$app/Frameworks/Libmpv.framework/Libmpv"
+          mediamp='@rpath/MediampFFmpegKit.framework/MediampFFmpegKit'
+          app_dependencies=$(xcrun otool -L "$app/Animeko")
+          if grep -F "$mediamp" <<<"$app_dependencies" >/dev/null; then
+            echo 'Animeko must resolve mpv FFmpeg symbols from the MPVKit archives.' >&2
+            exit 1
+          fi
+          xcrun otool -L "$app/Frameworks/application.framework/application" | grep -F "$mediamp"
           python3 - <<'PY'
           import datetime
           import hashlib

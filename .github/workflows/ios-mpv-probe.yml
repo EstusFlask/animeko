@@ -5,6 +5,7 @@ on:
     branches: [codex/ios-mpv-playback]
     paths:
       - 'app/ios/Animeko/MpvPlayer.swift'
+      - 'app/ios/tests/MediampRuntimeProbe.swift'
       - 'app/ios/tests/MpvPlaybackProbe.swift'
       - 'app/ios/tests/mpv-probe.yml'
       - 'app/ios/tests/run_mpv_probe.py'
@@ -37,8 +38,15 @@ jobs:
             export PATH="$RUNNER_TEMP/ffmpeg-bin:$PATH"
           fi
           mkdir -p "$RUNNER_TEMP/mpv-probe"
-          cp app/ios/Animeko/MpvPlayer.swift app/ios/tests/MpvPlaybackProbe.swift app/ios/tests/mpv-probe.yml "$RUNNER_TEMP/mpv-probe"
+          mediamp_version=$(python3 -c 'import tomllib; print(tomllib.load(open("gradle/libs.versions.toml", "rb"))["versions"]["mediamp"])')
+          artifact=mediamp-ffmpeg-runtime-ios-xcframework
+          curl --fail --location --retry 3 \
+            "https://repo.maven.apache.org/maven2/org/openani/mediamp/$artifact/$mediamp_version/$artifact-$mediamp_version.zip" \
+            -o "$RUNNER_TEMP/mediamp.zip"
+          cp app/ios/Animeko/MpvPlayer.swift app/ios/tests/{MediampRuntimeProbe.swift,MpvPlaybackProbe.swift,mpv-probe.yml} "$RUNNER_TEMP/mpv-probe"
           cd "$RUNNER_TEMP/mpv-probe"
+          unzip -q "$RUNNER_TEMP/mediamp.zip"
+          test -f MediampFFmpegKit.xcframework/Info.plist
           printf '1\n00:00:00,000 --> 00:00:35,000\nmpv probe subtitle\n' > probe.srt
           ffmpeg -v error -f lavfi -i 'testsrc2=size=320x180:rate=30:duration=36' \
             -f lavfi -i 'sine=frequency=510:sample_rate=48000:duration=36' \
@@ -52,7 +60,7 @@ jobs:
           set -euo pipefail
           xcodebuild -project MpvPlaybackProbe.xcodeproj -scheme MpvPlaybackProbe \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$PWD/build" \
-            -clonedSourcePackagesDirPath "$PWD/packages" CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES build
+            -clonedSourcePackagesDirPath "$PWD/packages" CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build
       - name: Compile the physical iPad probe
         working-directory: ${{ runner.temp }}/mpv-probe
         run: |
