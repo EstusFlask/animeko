@@ -4,6 +4,7 @@
  */
 
 import MediampRuntimeProbe
+import QuartzCore
 import UIKit
 
 @main
@@ -33,7 +34,6 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
         let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         do {
             player.view.frame = CGRect(x: 0, y: 0, width: viewport.bounds.width * 0.64, height: viewport.bounds.height)
-            viewport.addSubview(player.view)
             let conversionVersion = conversionFFmpegVersion()
             guard !conversionVersion.isEmpty else { throw ProbeFailure("Preparing the conversion runtime failed") }
             let fixture = CommandLine.arguments.dropFirst().first.flatMap(URL.init(string:))
@@ -43,6 +43,7 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
                 throw ProbeFailure("Test fixture is missing")
             }
             player.open(fixture, headers: ["X-Probe": "mpv-range"], playWhenReady: false)
+            viewport.addSubview(player.view)
             try await waitFor("Opening a complete timeline") {
                 self.player.state.status == .ready && self.player.state.duration > 30
             }
@@ -50,6 +51,17 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
                 self.player.state.width == 320 && self.player.state.height == 180
                     && self.player.state.tracks.filter { $0.type == "audio" }.count == 2
                     && self.player.state.tracks.contains { $0.type == "sub" }
+            }
+            guard let screen = viewport.window?.screen,
+                  let layer = player.view.subviews.first?.layer.sublayers?.first as? CAMetalLayer else {
+                throw ProbeFailure("The playback viewport has no Metal layer")
+            }
+            let nativePixels = screen.nativeBounds.size
+            let drawable = layer.drawableSize
+            let expectedWidth = max(nativePixels.width, nativePixels.height)
+            let expectedHeight = min(nativePixels.width, nativePixels.height)
+            guard drawable.width >= expectedWidth, drawable.height >= expectedHeight else {
+                throw ProbeFailure("Drawable \(drawable.width) × \(drawable.height) is below screen \(expectedWidth) × \(expectedHeight)")
             }
             var resumed = false
             player.seek(to: 6_000) { resumed = true }
@@ -120,6 +132,8 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
                 "subtitleTracks": player.state.tracks.filter { $0.type == "sub" }.count,
                 "droppedFrames": player.state.droppedFrames,
                 "conversionFFmpegVersion": conversionVersion,
+                "drawableWidth": drawable.width,
+                "drawableHeight": drawable.height,
             ]
             let data = try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])
             try data.write(to: documents.appendingPathComponent("result.json"), options: .atomic)
