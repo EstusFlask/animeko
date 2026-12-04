@@ -5,6 +5,7 @@ import http.server
 import json
 from pathlib import Path
 import re
+import struct
 import subprocess
 import threading
 import time
@@ -104,12 +105,25 @@ def main():
                 "-vf", "scale=96:72", "-frames:v", "1", "-c:v", "rawvideo", "-threads:v", "1",
                 "-pix_fmt", "rgb24", "-f", "rawvideo", "-", stdout=subprocess.PIPE,
             )
-            colored = sum(
+            colored = [
                 max(pixels[i:i+3]) - min(pixels[i:i+3]) > 40 for i in range(0, len(pixels), 3)
-            )
-            if colored < 1000:
-                raise RuntimeError(f"Expected continuous video on screen; found {colored} colored pixels")
-            report["coloredPixels"] = colored
+            ]
+            colored_pixels = sum(colored)
+            if colored_pixels < 1000:
+                raise RuntimeError(f"Expected continuous video on screen; found {colored_pixels} colored pixels")
+            with screenshot.open("rb") as png:
+                png.seek(16)  # Width and height in the PNG IHDR chunk.
+                width, height = struct.unpack(">II", png.read(8))
+            half_picture_height = min(36, 36 * width * 9 / (height * 16))
+            # Sample inside the expanded 16:9 picture, above the previous narrow picture.
+            top_row = round(36 - half_picture_height * 0.8)
+            top_pixels = sum(colored[y * 96 + x] for y in range(top_row, top_row + 4) for x in range(30, 66))
+            right_pixels = sum(colored[y * 96 + x] for y in range(28, 44) for x in range(77, 92))
+            if min(top_pixels, right_pixels) < 40:
+                raise RuntimeError(f"Paused video did not fill the expanded viewport (top={top_pixels}, right={right_pixels})")
+            report["coloredPixels"] = colored_pixels
+            report["expandedTopPixels"] = top_pixels
+            report["expandedRightPixels"] = right_pixels
             text = json.dumps(report, indent=2)
             report_path.write_text(text + "\n")
             print(text, flush=True)

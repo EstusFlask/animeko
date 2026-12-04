@@ -18,18 +18,22 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
     ) {
         guard let scene = scene as? UIWindowScene else { return }
         let host = UIViewController()
-        host.view = player.view
         let window = UIWindow(windowScene: scene)
+        let viewport = UIView(frame: window.bounds)
+        viewport.backgroundColor = .black
+        host.view = viewport
         window.rootViewController = host
         window.makeKeyAndVisible()
         self.window = window
-        Task { @MainActor in await run() }
+        Task { @MainActor in await run(in: viewport) }
     }
 
     @MainActor
-    private func run() async {
+    private func run(in viewport: UIView) async {
         let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         do {
+            player.view.frame = CGRect(x: 0, y: 0, width: viewport.bounds.width * 0.64, height: viewport.bounds.height)
+            viewport.addSubview(player.view)
             let conversionVersion = conversionFFmpegVersion()
             guard !conversionVersion.isEmpty else { throw ProbeFailure("Preparing the conversion runtime failed") }
             let fixture = CommandLine.arguments.dropFirst().first.flatMap(URL.init(string:))
@@ -101,6 +105,13 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
                 sought && !self.player.state.paused && self.player.state.position >= 20.35
             }
             player.pause()
+            try await Task.sleep(nanoseconds: 300_000_000)
+            let pausedPosition = player.state.position
+            player.view.frame = viewport.bounds
+            try await Task.sleep(nanoseconds: 750_000_000)
+            guard player.state.paused, abs(player.state.position - pausedPosition) < 0.04 else {
+                throw ProbeFailure("Expanding the player changed the paused position")
+            }
             let result: [String: Any] = [
                 "position": player.state.position, "duration": player.state.duration,
                 "width": player.state.width, "height": player.state.height,
