@@ -9,6 +9,8 @@
 
 package me.him188.ani.app.domain.episode
 
+import me.him188.ani.app.platform.IOS_ORIGINAL_FILE_PLAYBACK_OPTION
+
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -292,7 +294,7 @@ class PlayerSession(
         media: Media,
         startPositionHintMillis: Long?,
     ): PreparedMediaData {
-        if (data !is UriMediaData) {
+        if (data !is UriMediaData || IOS_ORIGINAL_FILE_PLAYBACK_OPTION in data.options) {
             return PreparedMediaData(data)
         }
         val config = getVideoScaffoldConfigUseCase.invoke().first()
