@@ -60,7 +60,7 @@ jobs:
           set -euo pipefail
           xcodebuild -project MpvPlaybackProbe.xcodeproj -scheme MpvPlaybackProbe \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$PWD/build" \
-            -clonedSourcePackagesDirPath "$PWD/packages" CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES build
+            -clonedSourcePackagesDirPath "$PWD/packages" CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build
       - name: Compile the physical iPad probe
         working-directory: ${{ runner.temp }}/mpv-probe
         run: |
