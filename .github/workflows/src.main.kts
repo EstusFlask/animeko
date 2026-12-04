@@ -573,7 +573,7 @@ fun getBuildJobBody(matrix: MatrixInstance): JobBuilder<BuildJobOutputs>.() -> U
         setupAndroidSdkForWindowsArm64()
         installJbr21()
         chmod777()
-        setupGradle()
+        setupGradle(enableForkMacIntelCache = matrix.runner == Runner.GithubMacOS15Intel)
 
         runGradle(
             name = "Update dev version name",
@@ -726,7 +726,10 @@ fun WorkflowBuilder.addAndroidInstrumentedTestJobs(matrix: MatrixInstance) {
             permissions = mapOf(
                 Permission.Actions to Mode.Write, // Upload artifacts
             ),
-            `if` = if (matrix.selfHosted) expr { github.isAnimekoRepository and github.isPush } else null,
+            `if` = expr {
+                val regularBuild = !github.isForkCiBenchmark
+                if (matrix.selfHosted) regularBuild and github.isAnimekoRepository and github.isPush else regularBuild
+            },
         ) {
             uses(action = Checkout(submodules_Untyped = "recursive"))
             with(WithMatrix(testMatrix)) {
@@ -1126,7 +1129,11 @@ workflow(
     name = "Build",
     on = listOf(
         // 其他分支的提交由 PR 构建. 同一个提交同时触发 push 与 pull_request 会重复运行整个 workflow.
-        Push(branches = listOf("main", "release/**", "emby-fix2", "codex/opensubtitles-local-subtitles", "codex/ci-cd"), pathsIgnore = commonIgnoredPaths),
+        Push(
+            branches = listOf("main", "release/**", "emby-fix2", "codex/opensubtitles-local-subtitles", "codex/ci-cd"),
+            tags = listOf("fork-ci-bench/**"),
+            pathsIgnore = commonIgnoredPaths,
+        ),
         PullRequest(pathsIgnore = commonIgnoredPaths),
         // 没有 PR 的分支需要构建时手动运行.
         WorkflowDispatch(),
@@ -1156,12 +1163,12 @@ workflow(
             permissions = mapOf(
                 Permission.Actions to Mode.Write, // Upload artifacts
             ),
-            `if` = if (matrix.selfHosted) {
-                // For self-hosted runners, only run if it's our main repository (not a fork).
-                // For security concerns, all external contributors will need approval to run the workflow.
-                expr { github.isAnimekoRepository }
-            } else {
-                null // always
+            `if` = expr {
+                when {
+                    matrix.selfHosted -> github.isAnimekoRepository and !github.isForkCiBenchmark
+                    matrix.runner == Runner.GithubMacOS15Intel -> !(github.isPush and github.isForkCiBranch)
+                    else -> !github.isForkCiBenchmark
+                }
             },
             outputs = BuildJobOutputs(),
             block = getBuildJobBody(matrix),
@@ -1785,10 +1792,14 @@ class WithMatrix(
         }
     }
 
-    fun JobBuilder<*>.setupGradle() {
+    fun JobBuilder<*>.setupGradle(enableForkMacIntelCache: Boolean = false) {
         uses(
             name = "Setup Gradle",
-            action = ActionsSetupGradle(
+            action = if (enableForkMacIntelCache) ActionsSetupGradle(
+                cacheDisabled_Untyped = expr { !(github.isForkCiBenchmark or (github.isForkCiBranch and "${github.event_name} == 'workflow_dispatch'")) },
+                cacheReadOnly = false,
+                _customVersion = "v4",
+            ) else ActionsSetupGradle(
                 cacheDisabled = true,
             ),
         )
@@ -2571,6 +2582,12 @@ val GitHubContext.isPullRequest
 
 val GitHubContext.isPush
     get() = """$event_name == 'push'"""
+
+val GitHubContext.isForkCiBranch
+    get() = """$repository == 'EstusFlask/animeko'""" and """$ref == 'refs/heads/codex/ci-cd'"""
+
+val GitHubContext.isForkCiBenchmark
+    get() = """$repository == 'EstusFlask/animeko'""" and """startsWith($ref, 'refs/tags/fork-ci-bench/')"""
 
 /**
  * 能读取仓库 secrets 的运行: 本仓库的 push 与手动运行, 以及来自本仓库分支的 PR. fork 的 PR 读不到 secrets.

@@ -18,6 +18,8 @@ on:
     - '.readme/**'
     - '.run/**'
     - 'scripts/*'
+    tags:
+    - 'fork-ci-bench/**'
   pull_request:
     paths-ignore:
     - '**/*.md'
@@ -65,6 +67,7 @@ jobs:
     - 'windows-2022'
     permissions:
       actions: 'write'
+    if: '${{ !((github.repository == ''EstusFlask/animeko'') && (startsWith(github.ref, ''refs/tags/fork-ci-bench/''))) }}'
     steps:
     - id: 'step-0'
       uses: 'actions/checkout@v4'
@@ -356,6 +359,7 @@ jobs:
     - 'windows-11-arm'
     permissions:
       actions: 'write'
+    if: '${{ !((github.repository == ''EstusFlask/animeko'') && (startsWith(github.ref, ''refs/tags/fork-ci-bench/''))) }}'
     steps:
     - id: 'step-0'
       uses: 'actions/checkout@v4'
@@ -653,6 +657,7 @@ jobs:
     - 'ubuntu-24.04'
     permissions:
       actions: 'write'
+    if: '${{ !((github.repository == ''EstusFlask/animeko'') && (startsWith(github.ref, ''refs/tags/fork-ci-bench/''))) }}'
     steps:
     - id: 'step-0'
       uses: 'actions/checkout@v4'
@@ -1434,6 +1439,7 @@ jobs:
     - 'macos-15-intel'
     permissions:
       actions: 'write'
+    if: '${{ !((github.event_name == ''push'') && ((github.repository == ''EstusFlask/animeko'') && (github.ref == ''refs/heads/codex/ci-cd''))) }}'
     steps:
     - id: 'step-0'
       uses: 'actions/checkout@v4'
@@ -1552,9 +1558,10 @@ jobs:
       run: 'chmod -R 777 .'
     - id: 'step-11'
       name: 'Setup Gradle'
-      uses: 'gradle/actions/setup-gradle@v3'
+      uses: 'gradle/actions/setup-gradle@v4'
       with:
-        cache-disabled: 'true'
+        cache-disabled: '${{ !(((github.repository == ''EstusFlask/animeko'') && (startsWith(github.ref, ''refs/tags/fork-ci-bench/''))) || (((github.repository == ''EstusFlask/animeko'') && (github.ref == ''refs/heads/codex/ci-cd'')) && (github.event_name == ''workflow_dispatch''))) }}'
+        cache-read-only: 'false'
     - id: 'step-12'
       name: 'Clean and download dependencies (Attempt #1)'
       continue-on-error: true
@@ -1763,7 +1770,7 @@ jobs:
     - 'ARM64'
     permissions:
       actions: 'write'
-    if: '${{ github.repository == ''open-ani/animeko'' }}'
+    if: '${{ (github.repository == ''open-ani/animeko'') && (!((github.repository == ''EstusFlask/animeko'') && (startsWith(github.ref, ''refs/tags/fork-ci-bench/'')))) }}'
     steps:
     - id: 'step-0'
       uses: 'actions/checkout@v4'
@@ -2270,6 +2277,7 @@ jobs:
     - 'ubuntu-24.04'
     permissions:
       actions: 'write'
+    if: '${{ !((github.repository == ''EstusFlask/animeko'') && (startsWith(github.ref, ''refs/tags/fork-ci-bench/''))) }}'
     steps:
     - id: 'step-0'
       uses: 'actions/checkout@v4'
@@ -2476,6 +2484,7 @@ jobs:
     - 'ubuntu-24.04'
     permissions:
       actions: 'write'
+    if: '${{ !((github.repository == ''EstusFlask/animeko'') && (startsWith(github.ref, ''refs/tags/fork-ci-bench/''))) }}'
     steps:
     - id: 'step-0'
       uses: 'actions/checkout@v4'
@@ -2632,7 +2641,7 @@ jobs:
     - 'ARM64'
     permissions:
       actions: 'write'
-    if: '${{ (github.repository == ''open-ani/animeko'') && (github.event_name == ''push'') }}'
+    if: '${{ ((!((github.repository == ''EstusFlask/animeko'') && (startsWith(github.ref, ''refs/tags/fork-ci-bench/'')))) && (github.repository == ''open-ani/animeko'')) && (github.event_name == ''push'') }}'
     steps:
     - id: 'step-0'
       uses: 'actions/checkout@v4'

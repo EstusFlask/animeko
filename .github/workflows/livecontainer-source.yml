@@ -2,15 +2,17 @@ name: Update LiveContainer Source
 
 on:
   push:
+    branches: [codex/ci-cd]
     tags: ['fork-source/**']
+    paths: ['.github/scripts/livecontainer_source.py']
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: livecontainer-source
-  cancel-in-progress: false
+  group: ios-livecontainer-release
+  queue: max
 
 jobs:
   update:
@@ -18,6 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Test LiveContainer source update
+        run: python3 -B -m unittest discover -s .github/scripts -p test_livecontainer_source.py
       - name: Publish persistent source
         env:
           GH_TOKEN: ${{ github.token }}

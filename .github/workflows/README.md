@@ -6,6 +6,9 @@
 也支持手动选择分支运行。Windows 的 x64、ARM64 产物由 `createReleaseDistributable` 生成，属于 Release 便携包；
 Android 的普通分支检查产物为 Debug APK。打包、测试检查和产物验证是不同步骤，上传产物不代表整个工作流通过。
 
+`codex/ci-cd` 推送的常规检查省略 macOS Intel 桌面构建。需要 `ani-macos-x64.zip` 时，手动选择该分支运行 `Build`。
+该分支的手动构建及 `fork-ci-bench/**` 的 macOS Intel 桌面构建可读写 Gradle 缓存。
+
 依赖准备步骤通过 `ci-helper/run-gradle-with-retry.py` 执行 Gradle。依赖仓库返回 HTTP 429 时等待 30、60 秒重试，
 编译、测试和其他错误直接保留原退出码；工作流中各步骤的外层重试策略独立生效。
 Android Gradle 插件通过插件解析规则直接使用同版本的 `com.android.tools.build:gradle` 实现包；
@@ -61,7 +64,9 @@ git merge main
 git push origin codex/ci-cd
 ```
 
-推送 `codex/ci-cd` 运行常规构建与 iOS Release IPA 构建，iOS 验证成功后自动发布 Release 并更新 LiveContainer 源。
+推送 `codex/ci-cd` 上的应用改动会运行常规构建和 iOS Release IPA 构建。新的分支构建会取消正在进行的旧分支构建。
+验证通过的 IPA 由独立任务发布，发布任务与单独的 LiveContainer 源更新共用串行队列。
+仅修改工作流、文档或 LiveContainer 源脚本时跳过自动 IPA 构建。
 也可在包含 CI 配置的提交上创建 `fork-ios/**` 标签并推送，例如：
 
 ```shell
@@ -70,6 +75,8 @@ git push origin refs/tags/fork-ios/20261128-1
 ```
 
 `fork-ios/**` 标签构建成功后发布 Release，并更新 LiveContainer 源。
+`fork-ci-bench/**` 标签针对同一个提交运行 macOS Intel 桌面构建及 Intel、ARM64 两个 Release IPA 构建，仅上传产物和诊断。
+两个 iOS 任务使用 macOS 15 托管 runner，ARM64 任务使用适配 7 GB runner 的 Gradle 内存预算。
 手工编辑、删除或发布 IPA Release 后，可在 CI 分支上推送唯一的 `fork-source/**` 标签来重建源。
 自定义工作流同时保留 `workflow_dispatch`，其网页入口受默认分支上的工作流定义约束；推送与标签入口不依赖该入口。
 
@@ -90,7 +97,7 @@ Release 同时包含 `ios-release.json` 元数据与 SHA256 校验。源同时�
 LiveContainer 使用前者显示构建号；相同主版本号下的构建按数字构建号排序。
 
 LiveContainer 订阅地址固定为 `https://github.com/EstusFlask/animeko/releases/download/livecontainer-source/source.json`。
-`livecontainer-source.yml` 在推送 `fork-source/**` 标签时更新此资产，也支持手动运行。
+`livecontainer-source.yml` 在 `codex/ci-cd` 上的源脚本有变更时、推送 `fork-source/**` 标签时或手动运行时更新此资产。
 `livecontainer-source` 自身是独立的预发布源资产，不参与应用版本列表，不标记为最新应用 Release。
 
 在 LiveContainer 3.8.0 中，如果字幕文件显示正常但点按无响应，请长按 Animeko 卡片进入设置，启用「(旧方法)修复文件导入」，然后重新打开 Animeko。
