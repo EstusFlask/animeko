@@ -2,6 +2,8 @@
 
 This is the repository for the app. For the server, you can navigate to ../ani-api-server
 
+For branch selection, feature and bug-fix work, PR updates, or fork builds, follow the [agent workflow guide](docs/contributing/agents/README.md). These fork-specific instructions are maintained on `main` only.
+
 Read docs/contributing for project guidelines. Before modifying a subsystem, check docs/contributing/code/ for its documentation (e.g. the media framework docs cover terminology, class-level code maps, and the playback flow) and read the relevant docs first.
 
 Additional requirements:
