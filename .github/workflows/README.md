@@ -77,6 +77,7 @@ git push origin refs/tags/fork-ios/20261128-1
 发布 `Animeko <版本号> (<构建号>)`，标签为 `ios-v<版本号>-build.<构建号>`，
 资产名为 `Animeko-<版本号>-build<构建号>.ipa`，应用名称为 `Animeko`、bundle ID 为 `org.animeko.animeko`。
 每个构建使用独立下载地址，旧构建与其校验信息保留。
+LiveContainer 索引省略已归档的 iOS VLC 构建，GitHub Release 保留其 IPA 与校验信息。
 `publish_release=false` 时仅上传构建产物与诊断，不发布 Release 或更新 LiveContainer 源，适用于分支验证。
 ONNX Runtime iOS 依赖由 `prepare_onnxruntime_ios.py` 准备：验证固定 SHA512 的 Microsoft NuGet 包，
 提取设备与模拟器 XCFramework，并校验 Objective-C 源码提交与 NuGet 元数据一致。

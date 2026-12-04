@@ -45,6 +45,13 @@ class LiveContainerSourceTests(unittest.TestCase):
         for release in [{"draft": True, "prerelease": False, "tag_name": "v4.9.0"}, {"draft": False, "prerelease": True, "tag_name": "v4.9.0"}, {"draft": False, "prerelease": False, "tag_name": module.SOURCE_TAG}]:
             self.assertIsNone(module.release_version("owner/repo", release, Path("unused")))
 
+    def test_vlc_builds_stay_out_of_livecontainer_source(self):
+        for build in (50450, 50451, 50453, 50454, 50455, 50456, 50461, 50466, 50470, 50477, 50486):
+            tag = f"ios-v4.9.1-build.{build}"
+            release = {"draft": False, "prerelease": False, "tag_name": tag}
+            with self.subTest(tag=tag):
+                self.assertIsNone(module.release_version("owner/repo", release, Path("unused")))
+
     def test_manual_release_can_read_ipa_metadata_without_build_manifest(self):
         with tempfile.TemporaryDirectory() as temporary:
             ipa = Path(temporary) / "Animeko-4.9.0.ipa"

@@ -11,6 +11,10 @@ from pathlib import Path
 
 SOURCE_TAG = "livecontainer-source"
 BUNDLE_IDENTIFIER = "org.animeko.animeko"
+VLC_RELEASE_TAGS = {
+    f"ios-v4.9.1-build.{build}"
+    for build in (50450, 50451, 50453, 50454, 50455, 50456, 50461, 50466, 50470, 50477, 50486)
+}
 
 
 def gh(*args):
@@ -37,7 +41,8 @@ def inspect_ipa(path, *, download_url, date):
 
 
 def release_version(repository, release, directory):
-    if release["draft"] or release["prerelease"] or release["tag_name"] == SOURCE_TAG:
+    tag = release["tag_name"]
+    if release["draft"] or release["prerelease"] or tag == SOURCE_TAG or tag in VLC_RELEASE_TAGS:
         return None
     assets = release.get("assets", [])
     ipas = [asset for asset in assets if asset["name"].lower().endswith(".ipa")]
@@ -46,7 +51,6 @@ def release_version(repository, release, directory):
     if len(ipas) != 1:
         raise ValueError(f"Release {release['tag_name']} has multiple IPA assets")
     ipa = ipas[0]
-    tag = release["tag_name"]
     version = None
     if any(asset["name"] == "ios-release.json" for asset in assets):
         gh("release", "download", tag, "--repo", repository, "--pattern", "ios-release.json", "--dir", str(directory), "--clobber")
