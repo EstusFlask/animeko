@@ -67,8 +67,10 @@ final class MpvPlayer {
             return
         }
         client = handle
-        let screenSize = view.window?.screen.nativeBounds.size ?? CGSize(width: 1920, height: 1080)
-        let image = MpvMetalView(frame: view.bounds, renderWidth: max(screenSize.width, screenSize.height))
+        let screen = view.window?.screen ?? UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive && $0.keyWindow != nil }?.screen ?? UIScreen.main
+        let image = MpvMetalView(frame: view.bounds, screen: screen)
         image.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(image)
         surface = image
@@ -148,8 +150,12 @@ final class MpvPlayer {
     }
 
     func seek(to position: Int64, completion: @escaping () -> Void) {
-        let request = Seek(position: max(0, position), completion: completion)
-        if activeSeek != nil { nextSeek = request } else { startSeek(request) }
+        let shouldSchedule = activeSeek == nil && nextSeek == nil
+        nextSeek = Seek(position: max(0, position), completion: completion)
+        if shouldSchedule {
+            // Requests submitted together share the last target before mpv renders a frame.
+            DispatchQueue.main.async { [weak self] in self?.startPendingSeek() }
+        }
     }
 
     func setSpeed(_ speed: Float) {
@@ -183,7 +189,9 @@ final class MpvPlayer {
         if let client { mpv_set_property_string(client, property, value) }
     }
 
-    private func startSeek(_ seek: Seek) {
+    private func startPendingSeek() {
+        guard activeSeek == nil, let seek = nextSeek else { return }
+        nextSeek = nil
         activeSeek = seek
         sawSeekEvent = false
         if !command(["seek", String(Double(seek.position) / 1000), "absolute+exact"], asyncID: 2) {
@@ -193,10 +201,8 @@ final class MpvPlayer {
 
     private func finishSeek() {
         let completion = activeSeek?.completion
-        let pending = nextSeek
         activeSeek = nil
-        nextSeek = nil
-        if let pending { startSeek(pending) }
+        startPendingSeek()
         completion?()
     }
 
@@ -348,21 +354,22 @@ private final class MpvMetalView: UIView {
         didSet { if oldValue != aspectMode { setNeedsLayout() } }
     }
 
-    init(frame: CGRect, renderWidth: CGFloat) {
+    init(frame: CGRect, screen: UIScreen) {
         super.init(frame: frame)
         clipsToBounds = true
         // MoltenVK samples the drawable dimensions during video reconfiguration.
         // Scale the fixed render surface in Core Animation for viewport changes.
-        let width = (renderWidth / 16).rounded(.up) * 16
-        let size = CGSize(width: width, height: width * 9 / 16)
-        metalLayer.bounds = CGRect(origin: .zero, size: size)
-        metalLayer.contentsScale = 1
+        let nativeSize = screen.nativeBounds.size
+        let size = CGSize(width: max(nativeSize.width, nativeSize.height), height: min(nativeSize.width, nativeSize.height))
+        let scale = screen.nativeScale
+        metalLayer.bounds = CGRect(x: 0, y: 0, width: size.width / scale, height: size.height / scale)
+        metalLayer.contentsScale = scale
         metalLayer.drawableSize = size
         layer.addSublayer(metalLayer)
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("MpvMetalView requires a render width") }
+    required init?(coder: NSCoder) { fatalError("MpvMetalView requires a screen") }
 
     override func layoutSubviews() {
         super.layoutSubviews()
