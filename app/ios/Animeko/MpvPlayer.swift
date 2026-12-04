@@ -67,14 +67,16 @@ final class MpvPlayer {
             return
         }
         client = handle
-        let image = MpvMetalView(frame: view.bounds)
+        let screenSize = view.window?.screen.nativeBounds.size ?? CGSize(width: 1920, height: 1080)
+        let image = MpvMetalView(frame: view.bounds, renderWidth: max(screenSize.width, screenSize.height))
         image.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(image)
         surface = image
 
-        var windowID = Int64(Int(bitPattern: Unmanaged.passUnretained(image.layer).toOpaque()))
+        var windowID = Int64(Int(bitPattern: Unmanaged.passUnretained(image.metalLayer).toOpaque()))
         let options = [
             ("config", "no"), ("terminal", "no"), ("input-default-bindings", "no"), ("sub-auto", "no"),
+            ("sub-use-margins", "no"),
             ("vo", "gpu-next"), ("gpu-api", "vulkan"), ("gpu-context", "moltenvk"),
             ("hwdec", "auto-safe"), ("ao", "audiounit"), ("hr-seek", "yes"),
             ("cache", "yes"), ("demuxer-max-bytes", "32MiB"), ("demuxer-max-back-bytes", "32MiB"),
@@ -96,7 +98,7 @@ final class MpvPlayer {
         for property in ["pause", "paused-for-cache", "eof-reached"] {
             mpv_observe_property(handle, 0, property, MPV_FORMAT_FLAG)
         }
-        for property in ["time-pos", "duration", "speed"] {
+        for property in ["time-pos", "duration", "speed", "video-out-params/aspect"] {
             mpv_observe_property(handle, 0, property, MPV_FORMAT_DOUBLE)
         }
         for property in ["width", "height", "cache-speed", "frame-drop-count"] {
@@ -165,8 +167,7 @@ final class MpvPlayer {
 
     func setAspectRatio(_ mode: Int32) {
         aspect = mode
-        set("keepaspect", mode == 1 ? "no" : "yes")
-        set("panscan", mode == 2 ? "1" : "0")
+        surface?.aspectMode = mode
     }
 
     func selectAudio(_ id: Int32) { set("aid", id >= 0 ? String(id) : "no") }
@@ -295,6 +296,9 @@ final class MpvPlayer {
         case "time-pos": state.position = data.load(as: Double.self)
         case "duration": state.duration = data.load(as: Double.self)
         case "speed": state.speed = data.load(as: Double.self)
+        case "video-out-params/aspect":
+            let aspect = data.load(as: Double.self)
+            if aspect.isFinite, aspect > 0 { surface?.videoAspect = CGFloat(aspect) }
         case "width": state.width = Int32(clamping: data.load(as: Int64.self))
         case "height": state.height = Int32(clamping: data.load(as: Int64.self))
         case "cache-speed": state.cacheSpeed = data.load(as: Int64.self)
@@ -336,13 +340,51 @@ final class MpvPlayer {
 }
 
 private final class MpvMetalView: UIView {
-    override class var layerClass: AnyClass { CAMetalLayer.self }
+    let metalLayer = CAMetalLayer()
+    var videoAspect: CGFloat = 16.0 / 9.0 {
+        didSet { if oldValue != videoAspect { setNeedsLayout() } }
+    }
+    var aspectMode: Int32 = 0 {
+        didSet { if oldValue != aspectMode { setNeedsLayout() } }
+    }
+
+    init(frame: CGRect, renderWidth: CGFloat) {
+        super.init(frame: frame)
+        clipsToBounds = true
+        // MoltenVK samples the drawable dimensions during video reconfiguration.
+        // Scale the fixed render surface in Core Animation for viewport changes.
+        let width = (renderWidth / 16).rounded(.up) * 16
+        let size = CGSize(width: width, height: width * 9 / 16)
+        metalLayer.bounds = CGRect(origin: .zero, size: size)
+        metalLayer.contentsScale = 1
+        metalLayer.drawableSize = size
+        layer.addSublayer(metalLayer)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("MpvMetalView requires a render width") }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard let layer = layer as? CAMetalLayer, !bounds.isEmpty else { return }
-        let scale = window?.screen.scale ?? contentScaleFactor
-        layer.contentsScale = scale
-        layer.drawableSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
+        guard !bounds.isEmpty else { return }
+        let picture = AVMakeRect(aspectRatio: CGSize(width: videoAspect, height: 1), insideRect: metalLayer.bounds)
+        let widthScale = bounds.width / picture.width
+        let heightScale = bounds.height / picture.height
+        let transform: CGAffineTransform
+        switch aspectMode {
+        case 1:
+            transform = CGAffineTransform(scaleX: widthScale, y: heightScale)
+        case 2:
+            let scale = max(widthScale, heightScale)
+            transform = CGAffineTransform(scaleX: scale, y: scale)
+        default:
+            let scale = min(widthScale, heightScale)
+            transform = CGAffineTransform(scaleX: scale, y: scale)
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        metalLayer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        metalLayer.setAffineTransform(transform)
+        CATransaction.commit()
     }
 }
