@@ -116,12 +116,14 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
             normalResponse.append(try await waitForPace(1))
             if fixture.isFileURL { try await Task.sleep(nanoseconds: 2_200_000_000) }
             var sought = false
-            player.seek(to: 16_000) {}
-            player.seek(to: 20_000) { sought = true }
+            var supersededSeekCompleted = false
+            player.seek(to: 16_000) { supersededSeekCompleted = true }
+            player.seek(to: 24_000) { sought = true }
             try await waitFor("Continuing playback after dragging") {
-                sought && !self.player.state.paused && self.player.state.position >= 20.35
+                sought && !self.player.state.paused && self.player.state.position >= 24.35
             }
-            _ = try await waitForPace(1, startingAt: 20)
+            guard !supersededSeekCompleted else { throw ProbeFailure("A superseded jump was sent to mpv") }
+            _ = try await waitForPace(1, startingAt: 24)
             player.pause()
             try await Task.sleep(nanoseconds: 300_000_000)
             let pausedPosition = player.state.position

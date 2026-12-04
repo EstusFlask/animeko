@@ -150,8 +150,12 @@ final class MpvPlayer {
     }
 
     func seek(to position: Int64, completion: @escaping () -> Void) {
-        let request = Seek(position: max(0, position), completion: completion)
-        if activeSeek != nil { nextSeek = request } else { startSeek(request) }
+        let shouldSchedule = activeSeek == nil && nextSeek == nil
+        nextSeek = Seek(position: max(0, position), completion: completion)
+        if shouldSchedule {
+            // Requests submitted together share the last target before mpv renders a frame.
+            DispatchQueue.main.async { [weak self] in self?.startPendingSeek() }
+        }
     }
 
     func setSpeed(_ speed: Float) {
@@ -185,7 +189,9 @@ final class MpvPlayer {
         if let client { mpv_set_property_string(client, property, value) }
     }
 
-    private func startSeek(_ seek: Seek) {
+    private func startPendingSeek() {
+        guard activeSeek == nil, let seek = nextSeek else { return }
+        nextSeek = nil
         activeSeek = seek
         sawSeekEvent = false
         if !command(["seek", String(Double(seek.position) / 1000), "absolute+exact"], asyncID: 2) {
@@ -195,10 +201,8 @@ final class MpvPlayer {
 
     private func finishSeek() {
         let completion = activeSeek?.completion
-        let pending = nextSeek
         activeSeek = nil
-        nextSeek = nil
-        if let pending { startSeek(pending) }
+        startPendingSeek()
         completion?()
     }
 
