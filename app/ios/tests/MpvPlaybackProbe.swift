@@ -3,6 +3,7 @@
  * Use of this source code is governed by the GNU AGPLv3 license.
  */
 
+import MediampRuntimeProbe
 import UIKit
 
 @main
@@ -29,6 +30,8 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
     private func run() async {
         let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         do {
+            let conversionVersion = conversionFFmpegVersion()
+            guard !conversionVersion.isEmpty else { throw ProbeFailure("Preparing the conversion runtime failed") }
             let fixture = CommandLine.arguments.dropFirst().first.flatMap(URL.init(string:))
                 ?? Bundle.main.url(forResource: "probe", withExtension: "mkv")
             guard let fixture,
@@ -105,6 +108,7 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
                 "audioTracks": audio.count,
                 "subtitleTracks": player.state.tracks.filter { $0.type == "sub" }.count,
                 "droppedFrames": player.state.droppedFrames,
+                "conversionFFmpegVersion": conversionVersion,
             ]
             let data = try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])
             try data.write(to: documents.appendingPathComponent("result.json"), options: .atomic)
