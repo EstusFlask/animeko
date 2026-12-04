@@ -20,6 +20,7 @@ on:
     - 'scripts/*'
     tags:
     - 'fork-ci-bench/**'
+    - '!fork-ci-bench/ios-arm64/**'
   pull_request:
     paths-ignore:
     - '**/*.md'

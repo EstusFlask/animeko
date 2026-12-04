@@ -1131,7 +1131,7 @@ workflow(
         // 其他分支的提交由 PR 构建. 同一个提交同时触发 push 与 pull_request 会重复运行整个 workflow.
         Push(
             branches = listOf("main", "release/**", "emby-fix2", "codex/opensubtitles-local-subtitles", "codex/ci-cd"),
-            tags = listOf("fork-ci-bench/**"),
+            tags = listOf("fork-ci-bench/**", "!fork-ci-bench/ios-arm64/**"),
             pathsIgnore = commonIgnoredPaths,
         ),
         PullRequest(pathsIgnore = commonIgnoredPaths),
