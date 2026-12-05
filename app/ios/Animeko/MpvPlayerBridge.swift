@@ -86,6 +86,7 @@ final class MpvPlayerBridge: NSObject, ISwiftMpvPlayer {
     func selectAudioTrack(id: Int32) { player.selectAudio(id) }
     func selectSubtitleTrack(id: Int32) { player.selectSubtitle(id) }
     func setSubtitleDelay(delayMillis: Int64) { player.setSubtitleDelay(Double(delayMillis) / 1000) }
+    func readSubtitleText(capture: Bool) -> String { player.readSubtitleText(capture: capture) }
     func addSubtitle(uri: String) -> Bool { player.addSubtitle(uri) }
 
     private func milliseconds(_ seconds: Double) -> Int64 {
