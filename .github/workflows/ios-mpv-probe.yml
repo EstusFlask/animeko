@@ -52,8 +52,11 @@ jobs:
           source = path.read_text()
           anchor = '            ("cache", "yes"),'
           assert source.count(anchor) == 1
-          option = '            ("audio-buffer", ProcessInfo.processInfo.environment["MPV_PROBE_AUDIO_BUFFER"] ?? "0.08"),\n'
-          path.write_text(source.replace(anchor, option + anchor))
+          options = (
+              '            ("audio-buffer", ProcessInfo.processInfo.environment["MPV_PROBE_AUDIO_BUFFER"] ?? "0.08"),\n'
+              '            ("autosync", ProcessInfo.processInfo.environment["MPV_PROBE_AUTOSYNC"] ?? "0"),\n'
+          )
+          path.write_text(source.replace(anchor, options + anchor))
           PY
           unzip -q "$RUNNER_TEMP/mediamp.zip"
           test -f MediampFFmpegKit.xcframework/Info.plist
@@ -86,17 +89,22 @@ jobs:
           name: mpv-ipad-probe
           path: ${{ runner.temp }}/mpv-probe/MpvPlaybackProbe.ipa
           if-no-files-found: error
-      - name: Compare speed transitions at 200 ms and 80 ms of audio buffering
+      - name: Compare audio buffering and video timing during speed transitions
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/mpv-probe"
+          probe_status=0
           for trial in 1 2; do
-            for buffer in 0.2 0.08; do
+            for config in 0.2:0 0.08:0 0.08:12 0.08:30; do
+              buffer="${config%:*}"
+              autosync="${config#*:}"
               python3 app/ios/tests/run_mpv_probe.py \
                 "$root/build/Build/Products/Debug-iphonesimulator/MpvPlaybackProbe.app" \
-                "$root/probe.mkv" "$root/results/$buffer-$trial" --audio-buffer "$buffer"
+                "$root/probe.mkv" "$root/results/$buffer-$autosync-$trial" \
+                --bundled --audio-buffer "$buffer" --autosync "$autosync" || probe_status=1
             done
           done
+          exit "$probe_status"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

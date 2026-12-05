@@ -131,6 +131,7 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
                 "position": player.state.position, "duration": player.state.duration,
                 "width": player.state.width, "height": player.state.height,
                 "audioBufferSeconds": ProcessInfo.processInfo.environment["MPV_PROBE_AUDIO_BUFFER"] ?? "0.08",
+                "autosync": ProcessInfo.processInfo.environment["MPV_PROBE_AUTOSYNC"] ?? "0",
                 "rateTransitions": rateTransitions,
                 "audioTracks": audio.count,
                 "subtitleTracks": player.state.tracks.filter { $0.type == "sub" }.count,
@@ -157,6 +158,7 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
         var lastChange = start
         var longestGap = 0.0
         var furthestBackward = 0.0
+        var largestAdvance = 0.0
         var firstAdvance: Double?
         var samples = [(time: start, position: initialPosition)]
         player.setSpeed(rate)
@@ -167,6 +169,7 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
             furthestPosition = max(furthestPosition, position)
             if position != lastPosition {
                 longestGap = max(longestGap, now - lastChange)
+                largestAdvance = max(largestAdvance, position - lastPosition)
                 lastChange = now
                 lastPosition = position
             }
@@ -185,6 +188,7 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
                     "rate": rate, "holdMillis": Int((duration * 1000).rounded()),
                     "firstAdvanceMillis": Int(((firstAdvance ?? (now - start)) * 1000).rounded()),
                     "longestPositionGapMillis": Int((longestGap * 1000).rounded()),
+                    "largestAdvanceMillis": Int((largestAdvance * 1000).rounded()),
                     "backwardMillis": Int((furthestBackward * 1000).rounded()),
                 ]
             }
