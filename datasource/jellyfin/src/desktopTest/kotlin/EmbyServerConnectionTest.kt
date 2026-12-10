@@ -50,7 +50,7 @@ class EmbyServerConnectionTest {
                 ),
                 client.asScopedHttpClient(),
                 instanceId = "development-verification",
-                avkitPlayback = System.getenv("ANI_EMBY_TEST_AVKIT") == "true",
+                avkitPlayback = { System.getenv("ANI_EMBY_TEST_AVKIT") == "true" },
             )
             assertEquals(ConnectionStatus.SUCCESS, source.checkConnection())
             val expectedItemId = System.getenv("ANI_EMBY_TEST_ITEM_ID")

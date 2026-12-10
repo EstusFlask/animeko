@@ -51,6 +51,7 @@ final class MpvPlayer {
     private var muted = false
     private var aspect: Int32 = 0
     private var hidesNativeSubtitles = false
+    private var videoOutputSuspended = false
 
     private static let bitmapSubtitleCodecs: Set<String> = ["dvd_subtitle", "hdmv_pgs_subtitle", "dvb_subtitle", "xsub"]
 
@@ -84,6 +85,8 @@ final class MpvPlayer {
             ("sub-use-margins", "no"),
             ("vo", "gpu-next"), ("gpu-api", "vulkan"), ("gpu-context", "moltenvk"),
             ("hwdec", "auto-safe"), ("ao", "audiounit"), ("hr-seek", "yes"),
+            // Limit queued audio at the previous rate and smooth video timing corrections as it drains.
+            ("audio-buffer", "0.08"), ("autosync", "30"),
             ("cache", "yes"), ("demuxer-max-bytes", "32MiB"), ("demuxer-max-back-bytes", "32MiB"),
             ("pause", playWhenReady ? "no" : "yes"), ("idle", "yes"), ("keep-open", "yes"),
         ]
@@ -139,6 +142,7 @@ final class MpvPlayer {
         nextSeek = nil
         sawSeekEvent = false
         hidesNativeSubtitles = false
+        videoOutputSuspended = false
         state = State()
         playWhenReady = false
         let oldSurface = surface
@@ -178,6 +182,17 @@ final class MpvPlayer {
     func setAspectRatio(_ mode: Int32) {
         aspect = mode
         surface?.aspectMode = mode
+    }
+
+    func setVideoOutputSuspended(_ suspended: Bool) {
+        guard videoOutputSuspended != suspended else { return }
+        // Keep a playable track selected when the media has no active audio track.
+        if suspended && (state.status != .ready || !state.tracks.contains(where: { $0.type == "audio" && $0.selected })) {
+            return
+        }
+        videoOutputSuspended = suspended
+        // Selecting the video track again creates a fresh Metal output while keeping the media session.
+        _ = command(["set", "vid", suspended ? "no" : "auto"], asyncID: 0)
     }
 
     func selectAudio(_ id: Int32) { set("aid", id >= 0 ? String(id) : "no") }

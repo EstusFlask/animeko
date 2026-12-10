@@ -1571,6 +1571,7 @@ private fun AutoPauseEffect(
     if (LocalIsPreviewing.current || !enabled) return
 
     val backgroundBehavior = viewModel.videoScaffoldConfig.backgroundBehavior
+    val isIos = LocalPlatform.current.isIos()
     val autoPauseTasker = rememberUiMonoTasker()
     OnLifecycleEvent {
         if (it == Lifecycle.Event.ON_STOP) {
@@ -1580,7 +1581,9 @@ private fun AutoPauseEffect(
                 return@OnLifecycleEvent
             }
             val state = viewModel.player.state.value
-            if (shouldAutoEnterPictureInPicture(backgroundBehavior, state.playWhenReady)) {
+            if ((!isIos || pictureInPictureController.isSupported) &&
+                shouldAutoEnterPictureInPicture(backgroundBehavior, state.playWhenReady)
+            ) {
                 // iOS 上 ON_STOP 与小窗启动存在竞态 (ON_STOP 可能先于小窗 delegate 回调),
                 // 而 iOS 仅在播放中自动进入小窗 —— 这里的暂停会把小窗扼杀在启动前.
                 // 策略允许自动进入时信任系统: 进入小窗或后台续播都不应暂停.

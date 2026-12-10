@@ -64,7 +64,7 @@ class ExternalSubtitleController(
     private var offsetTrackId: String? = nativeTracks?.selected?.value?.id
     private var memoryKey: String? = null
     private var memoryMedia: MediaData? = null
-    private var selectionRevision = 0L
+    private var selectionChanged = false
 
     private fun selectOffset(trackId: String?) {
         offsetTrackId?.let { trackOffsets[it] = offsetMillis.value.coerceIn(-600_000, 600_000) }
@@ -110,13 +110,15 @@ class ExternalSubtitleController(
     init {
         scope.launch(player.mainDispatcher) {
             var previous: MediaData? = null
-            combine(player.mediaData, binding) { current, bound ->
+            val mediaBinding = combine(player.mediaData, binding) { current, bound ->
                 current to bound?.takeIf { it.media === current }?.key
-            }.collectLatest { (current, key) ->
+            }.distinctUntilChanged { previous, next -> previous.first === next.first && previous.second == next.second }
+            mediaBinding.collectLatest { (current, key) ->
                 if (previous !== current) {
                     previous = current
                     memoryKey = null
                     memoryMedia = null
+                    selectionChanged = false
                     imported.value = emptyList()
                     clearSelection()
                     trackOffsets.clear()
@@ -124,36 +126,39 @@ class ExternalSubtitleController(
                     offsetMillis.value = 0
                 }
                 if (current == null || key == null || memoryKey == key || memory == null) return@collectLatest
-                memoryKey = key
-                memoryMedia = current
-                if (imported.value.isNotEmpty()) {
-                    rememberSelection()
-                    return@collectLatest
-                }
-                val revision = selectionRevision
+                // Keep the record read-only until restored tracks and any new imports can be saved together.
                 val saved = try {
                     memory.load(key)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     null
-                } ?: return@collectLatest
-                val restored = withContext(parseDispatcher) {
+                }
+                val restored = if (saved == null) emptyList() else withContext(parseDispatcher) {
                     saved.files.mapNotNull { file ->
                         val cues = runCatching { parseExternalSubtitle(file.bytes) }.getOrNull().orEmpty()
                         if (cues.isEmpty()) null else file to cues
                     }
                 }
-                if (player.mediaData.value !== current || revision != selectionRevision) return@collectLatest
-                imported.value = restored.map { (file, cues) ->
+                if (player.mediaData.value !== current) return@collectLatest
+                val currentImports = imported.value
+                val importedNames = currentImports.mapTo(mutableSetOf()) { it.name }
+                val restoredTracks = restored.filterNot { (file, _) -> file.name in importedNames }.map { (file, cues) ->
                     createSubtitle(file.name, file.bytes, cues, current).also {
                         trackOffsets[it.track.id] = file.offsetMillis.coerceIn(-600_000, 600_000)
                     }
                 }
-                imported.value.find { it.name == saved.selectedName }?.let {
-                    nativeTracks?.select(null)
-                    selectOffset(it.track.id)
-                    _selected.value = it
+                imported.value = restoredTracks + currentImports
+                memoryKey = key
+                memoryMedia = current
+                if (!selectionChanged) {
+                    restoredTracks.find { it.name == saved?.selectedName }?.let {
+                        nativeTracks?.select(null)
+                        selectOffset(it.track.id)
+                        _selected.value = it
+                    }
+                } else {
+                    rememberSelection()
                 }
             }
         }
@@ -213,7 +218,7 @@ class ExternalSubtitleController(
     }
 
     private fun rememberSelection() {
-        selectionRevision++
+        selectionChanged = true
         val store = memory ?: return
         val key = memoryKey ?: return
         val current = player.mediaData.value ?: return

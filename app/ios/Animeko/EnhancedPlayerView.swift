@@ -42,12 +42,11 @@ final class EnhancedPlayerView: UIView {
                   changedItem === self.item else { return }
             self.checkSubtitles()
         })
-        notifications.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.metalView?.isPaused = true
+        notifications.append(center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.removeSurface()
         })
         notifications.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            guard let self else { return }
-            self.metalView?.isPaused = self.mode == 0
+            self?.createSurface()
         })
     }
 
@@ -74,16 +73,11 @@ final class EnhancedPlayerView: UIView {
         itemTask?.cancel()
         itemTask = nil
         subtitleGroup = nil
-        // Removing the surface also removes its last presented drawable.
-        metalView?.isPaused = true
-        metalView?.delegate = nil
-        metalView?.removeFromSuperview()
-        metalView = nil
+        removeSurface()
         if let output, let item { item.remove(output) }
         output = nil
         item = nil
         renderer?.output = nil
-        renderer?.clearFrame()
     }
 
     private func attachItem() {
@@ -189,7 +183,8 @@ final class EnhancedPlayerView: UIView {
     }
 
     private func createSurface() {
-        guard let renderer, let device = MTLCreateSystemDefaultDevice() else { return }
+        guard output != nil, metalView == nil, UIApplication.shared.applicationState == .active,
+              let renderer, let device = MTLCreateSystemDefaultDevice() else { return }
         let view = MTKView(frame: bounds, device: device)
         view.framebufferOnly = true
         view.isOpaque = false
@@ -199,9 +194,17 @@ final class EnhancedPlayerView: UIView {
         view.preferredFramesPerSecond = 60
         view.delegate = renderer
         view.isUserInteractionEnabled = false
-        view.isPaused = UIApplication.shared.applicationState == .background
         metalView = view
-        addSubview(view)
+        insertSubview(view, at: 0)
+    }
+
+    private func removeSurface() {
+        // Remove the last enhanced drawable so the native layer can present while Metal is inactive.
+        metalView?.isPaused = true
+        metalView?.delegate = nil
+        metalView?.removeFromSuperview()
+        metalView = nil
+        renderer?.clearFrame()
     }
 
     private func stopEnhancement() {

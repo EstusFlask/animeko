@@ -23,12 +23,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.SerializationStrategy
 import kotlinx.serialization.json.JsonElement
+import me.him188.ani.app.data.models.preference.BackgroundBehavior
 import me.him188.ani.app.data.models.preference.ProxyAuthorization
 import me.him188.ani.app.data.models.preference.ProxyConfig
 import me.him188.ani.app.data.repository.media.MediaSourceInstanceRepository
 import me.him188.ani.app.data.repository.media.MikanIndexCacheRepository
 import me.him188.ani.app.data.repository.media.SelectorMediaSourceEpisodeCacheRepository
 import me.him188.ani.app.data.repository.media.updateConfig
+import me.him188.ani.app.data.repository.user.SettingsRepository
 import me.him188.ani.app.domain.foundation.HttpClientProvider
 import me.him188.ani.app.domain.foundation.ScopedHttpClientUserAgent
 import me.him188.ani.app.domain.foundation.get
@@ -240,6 +242,7 @@ class MediaSourceManagerImpl(
     private val webSourceIdentityRegistry: WebSourceIdentityRegistry by inject()
     private val clientProvider: HttpClientProvider by inject()
     private val codecManager: MediaSourceCodecManager by inject()
+    private val settingsRepository: SettingsRepository by inject()
 
     private val scope = CoroutineScope(
         CoroutineExceptionHandler { _, throwable ->
@@ -253,7 +256,10 @@ class MediaSourceManagerImpl(
         add(MikanCNMediaSource.Factory())
         add(RssMediaSource.Factory())
         add(JellyfinMediaSource.Factory())
-        add(EmbyMediaSource.Factory())
+        add(EmbyMediaSource.Factory {
+            currentPlatform() == Platform.Ios &&
+                    settingsRepository.videoScaffoldConfig.flow.first().backgroundBehavior == BackgroundBehavior.AUTO_PICTURE_IN_PICTURE
+        })
         add(WebDavMediaSource.Factory())
         add(IkarosMediaSource.Factory())
         add(SelectorMediaSource.Factory(selectorMediaSourceEpisodeCacheRepository, webSessionManager))
