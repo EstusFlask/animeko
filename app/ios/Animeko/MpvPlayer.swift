@@ -51,7 +51,6 @@ final class MpvPlayer {
     private var muted = false
     private var aspect: Int32 = 0
     private var hidesNativeSubtitles = false
-    private var videoOutputSuspended = false
 
     private static let bitmapSubtitleCodecs: Set<String> = ["dvd_subtitle", "hdmv_pgs_subtitle", "dvb_subtitle", "xsub"]
 
@@ -142,7 +141,6 @@ final class MpvPlayer {
         nextSeek = nil
         sawSeekEvent = false
         hidesNativeSubtitles = false
-        videoOutputSuspended = false
         state = State()
         playWhenReady = false
         let oldSurface = surface
@@ -182,17 +180,6 @@ final class MpvPlayer {
     func setAspectRatio(_ mode: Int32) {
         aspect = mode
         surface?.aspectMode = mode
-    }
-
-    func setVideoOutputSuspended(_ suspended: Bool) {
-        guard videoOutputSuspended != suspended else { return }
-        // Keep a playable track selected when the media has no active audio track.
-        if suspended && (state.status != .ready || !state.tracks.contains(where: { $0.type == "audio" && $0.selected })) {
-            return
-        }
-        videoOutputSuspended = suspended
-        // Selecting the video track again creates a fresh Metal output while keeping the media session.
-        _ = command(["set", "vid", suspended ? "no" : "auto"], asyncID: 0)
     }
 
     func selectAudio(_ id: Int32) { set("aid", id >= 0 ? String(id) : "no") }
