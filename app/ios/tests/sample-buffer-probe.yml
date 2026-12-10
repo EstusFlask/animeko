@@ -19,7 +19,7 @@ targets:
         buildPhase: resources
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: org.animeko.mpv-sample-buffer-probe
+        PRODUCT_BUNDLE_IDENTIFIER: org.animeko.mpv-sample-buffer-clock-probe
         SWIFT_VERSION: '5.0'
         TARGETED_DEVICE_FAMILY: '1,2'
     dependencies:

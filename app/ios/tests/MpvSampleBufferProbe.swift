@@ -34,6 +34,7 @@ private final class MpvSampleBufferProbe: UIViewController, AVPictureInPictureCo
     private let statusLabel = UILabel()
     private lazy var player = MpvPlayer(sampleBufferLayer: video.videoLayer)
     private var pictureInPicture: AVPictureInPictureController?
+    private var immediateFrames = false
     private var fast = false
     private var samples: [[String: Any]] = []
 
@@ -44,29 +45,13 @@ private final class MpvSampleBufferProbe: UIViewController, AVPictureInPictureCo
         video.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(video)
         video.videoLayer.videoGravity = .resizeAspect
-        var timebase: CMTimebase?
-        CMTimebaseCreateWithSourceClock(
-            allocator: kCFAllocatorDefault, sourceClock: CMClockGetHostTimeClock(), timebaseOut: &timebase
-        )
-        if let timebase {
-            video.videoLayer.controlTimebase = timebase
-            CMTimebaseSetTime(timebase, time: .zero)
-            CMTimebaseSetRate(timebase, rate: 1)
-        }
-        if AVPictureInPictureController.isPictureInPictureSupported() {
-            let source = AVPictureInPictureController.ContentSource(
-                sampleBufferDisplayLayer: video.videoLayer, playbackDelegate: self
-            )
-            let controller = AVPictureInPictureController(contentSource: source)
-            controller.canStartPictureInPictureAutomaticallyFromInline = true
-            controller.delegate = self
-            pictureInPicture = controller
-        }
         statusLabel.textColor = .white
         statusLabel.backgroundColor = .black
         statusLabel.text = "Original Matroska source"
+        statusLabel.setContentHuggingPriority(.required, for: .horizontal)
         let bar = UIStackView(arrangedSubviews: [
             button("Play MKV", #selector(open)),
+            button("Timing mode", #selector(toggleTiming)),
             button("External subtitle", #selector(selectExternalSubtitle)),
             button("1× / 2.5×", #selector(toggleRate)),
             button("Start PiP", #selector(startPictureInPicture)),
@@ -84,18 +69,31 @@ private final class MpvSampleBufferProbe: UIViewController, AVPictureInPictureCo
     private func button(_ title: String, _ action: Selector) -> UIButton {
         let button = UIButton(configuration: .filled())
         button.setTitle(title, for: .normal)
+        button.setContentHuggingPriority(.required, for: .horizontal)
         button.addTarget(self, action: action, for: .touchUpInside)
         return button
     }
 
     @objc private func open() {
         guard player.state.status == .idle, let url = Bundle.main.url(forResource: "probe", withExtension: "mkv") else { return }
+        if !immediateFrames {
+            var timebase: CMTimebase?
+            CMTimebaseCreateWithSourceClock(
+                allocator: kCFAllocatorDefault, sourceClock: CMClockGetHostTimeClock(), timebaseOut: &timebase
+            )
+            if let timebase {
+                video.videoLayer.controlTimebase = timebase
+                CMTimebaseSetTime(timebase, time: .zero)
+                CMTimebaseSetRate(timebase, rate: 1)
+            }
+        }
         player.open(url, headers: [:], playWhenReady: true)
         player.setVolume(0.08, muted: false)
         Task { @MainActor in
             for _ in 0..<100 {
-                if let track = player.state.tracks.first(where: { $0.type == "sub" }) {
+                if player.state.position > 0.5, let track = player.state.tracks.first(where: { $0.type == "sub" }) {
                     player.selectSubtitle(track.id)
+                    configurePictureInPicture()
                     capture("embedded")
                     return
                 }
@@ -104,6 +102,25 @@ private final class MpvSampleBufferProbe: UIViewController, AVPictureInPictureCo
             }
             capture("open-incomplete")
         }
+    }
+
+    @objc private func toggleTiming() {
+        if player.state.status == .idle {
+            immediateFrames.toggle()
+            statusLabel.text = immediateFrames ? "Immediate frames" : "Timed frames"
+        }
+    }
+
+    private func configurePictureInPicture() {
+        guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
+        let source = AVPictureInPictureController.ContentSource(
+            sampleBufferDisplayLayer: video.videoLayer, playbackDelegate: self
+        )
+        let controller = AVPictureInPictureController(contentSource: source)
+        controller.delegate = self
+        controller.canStartPictureInPictureAutomaticallyFromInline = true
+        pictureInPicture = controller
+        controller.invalidatePlaybackState()
     }
 
     @objc private func selectExternalSubtitle() {
@@ -122,6 +139,7 @@ private final class MpvSampleBufferProbe: UIViewController, AVPictureInPictureCo
             capture("not-possible")
             return
         }
+        pictureInPicture?.invalidatePlaybackState()
         pictureInPicture?.startPictureInPicture()
     }
 
@@ -131,6 +149,7 @@ private final class MpvSampleBufferProbe: UIViewController, AVPictureInPictureCo
         samples.append([
             "event": event, "position": state.position, "rate": state.speed, "droppedFrames": state.droppedFrames,
             "width": state.width, "height": state.height, "subtitles": state.tracks.filter { $0.type == "sub" }.count,
+            "immediateFrames": immediateFrames, "layerStatus": video.videoLayer.status.rawValue,
         ])
         let path = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("sample-buffer-pip.json")
@@ -158,7 +177,9 @@ private final class MpvSampleBufferProbe: UIViewController, AVPictureInPictureCo
     }
 
     func pictureInPictureControllerTimeRangeForPlayback(_ controller: AVPictureInPictureController) -> CMTimeRange {
-        CMTimeRange(start: .zero, duration: CMTime(seconds: player.state.duration, preferredTimescale: 1000))
+        guard player.state.duration > 0 else { return .invalid }
+        let duration: CMTime = immediateFrames ? .positiveInfinity : CMTime(seconds: player.state.duration, preferredTimescale: 1000)
+        return CMTimeRange(start: .zero, duration: duration)
     }
 
     func pictureInPictureControllerIsPlaybackPaused(_ controller: AVPictureInPictureController) -> Bool {
