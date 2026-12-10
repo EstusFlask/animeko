@@ -23,8 +23,12 @@ targets:
     platform: iOS
     sources:
       - MpvPlayer.swift
+      - EnhancedPlayerView.swift
+      - VideoEnhancementRenderer.swift
       - MpvPlaybackProbe.swift
       - path: probe.mkv
+        buildPhase: resources
+      - path: caption-probe.mp4
         buildPhase: resources
       - path: probe.srt
         buildPhase: resources

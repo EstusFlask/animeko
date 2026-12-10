@@ -3,6 +3,7 @@
  * Use of this source code is governed by the GNU AGPLv3 license.
  */
 
+import AVFoundation
 import MediampRuntimeProbe
 import QuartzCore
 import UIKit
@@ -42,6 +43,7 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
                   let subtitle = Bundle.main.url(forResource: "probe", withExtension: "srt") else {
                 throw ProbeFailure("Test fixture is missing")
             }
+            try await verifyAVKitSubtitleRendering(in: viewport)
             player.open(fixture, headers: ["X-Probe": "mpv-range"], playWhenReady: false)
             viewport.addSubview(player.view)
             try await waitFor("Opening a complete timeline") {
@@ -72,13 +74,22 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
             try await waitFor("Resuming without a second user action") {
                 self.player.state.position > 6.4 && !self.player.state.paused
             }
+            guard let embedded = player.state.tracks.first(where: { $0.type == "sub" }) else {
+                throw ProbeFailure("Embedded subtitle is missing")
+            }
+            player.selectSubtitle(embedded.id)
+            try await waitFor("Decoding the selected embedded ASS subtitle") {
+                self.player.readSubtitleText(capture: true).contains("mpv probe subtitle")
+            }
+            _ = player.readSubtitleText(capture: false)
             guard player.addSubtitle(subtitle.absoluteString) else {
                 throw ProbeFailure("External subtitle could not be opened")
             }
             try await waitFor("Selecting an external subtitle") {
-                self.player.state.tracks.contains { $0.type == "sub" && $0.selected && $0.name.contains("probe") }
-                    || self.player.state.tracks.filter { $0.type == "sub" }.count >= 2
+                self.player.state.tracks.contains { $0.type == "sub" && $0.selected && $0.id != embedded.id }
+                    && self.player.readSubtitleText(capture: true).contains("mpv external subtitle")
             }
+            _ = player.readSubtitleText(capture: false)
             let audio = player.state.tracks.filter { $0.type == "audio" }
             if let alternate = audio.first(where: { !$0.selected }), let original = audio.first(where: \.selected) {
                 player.selectAudio(alternate.id)
@@ -98,6 +109,22 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
             player.play()
             _ = try await waitForPace(1, startingAt: resumedPosition)
             if fixture.isFileURL { try await Task.sleep(nanoseconds: 2_200_000_000) }
+
+            player.setVideoOutputSuspended(true)
+            try await waitFor("Releasing video output while keeping audio") {
+                self.player.state.tracks.contains { $0.type == "audio" && $0.selected }
+                    && !self.player.state.tracks.contains { $0.type == "video" && $0.selected }
+            }
+            let suspendedPosition = player.state.position
+            try await waitFor("Timeline advances during audio playback") {
+                self.player.state.position > suspendedPosition + 0.20
+            }
+            player.setVideoOutputSuspended(false)
+            try await waitFor("Restoring video output and retaining the selected subtitle") {
+                self.player.state.tracks.contains { $0.type == "video" && $0.selected }
+                    && self.player.readSubtitleText(capture: true).contains("mpv external subtitle")
+            }
+            _ = player.readSubtitleText(capture: false)
 
             var fastResponse = [Int]()
             var normalResponse = [Int]()
@@ -137,6 +164,8 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
                 "width": player.state.width, "height": player.state.height,
                 "fastStartMillis": fastResponse, "normalStartMillis": normalResponse,
                 "audioTracks": audio.count,
+                "embeddedASSDecoded": true, "externalSubtitleDecoded": true,
+                "videoOutputRestored": true, "avkitSubtitleHandoff": true,
                 "subtitleTracks": player.state.tracks.filter { $0.type == "sub" }.count,
                 "droppedFrames": player.state.droppedFrames,
                 "conversionFFmpegVersion": conversionVersion,
@@ -149,6 +178,49 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
             try? String(describing: error).write(
                 to: documents.appendingPathComponent("error.txt"), atomically: true, encoding: .utf8
             )
+        }
+    }
+
+    @MainActor
+    private func verifyAVKitSubtitleRendering(in viewport: UIView) async throws {
+        guard let url = Bundle.main.url(forResource: "caption-probe", withExtension: "mp4") else {
+            throw ProbeFailure("AVKit caption fixture is missing")
+        }
+        let item = AVPlayerItem(url: url)
+        guard let group = try await item.asset.loadMediaSelectionGroup(for: .legible),
+              let caption = group.options.first else {
+            throw ProbeFailure("AVKit fixture has no selectable caption track")
+        }
+        let avPlayer = AVPlayer(playerItem: item)
+        avPlayer.isMuted = true
+        let view = EnhancedPlayerView(player: avPlayer) {}
+        view.frame = viewport.bounds
+        viewport.addSubview(view)
+        defer {
+            avPlayer.pause()
+            view.close()
+            view.removeFromSuperview()
+        }
+        var text = ""
+        view.setSubtitleCapture(true) { text = $0 }
+        item.select(caption, in: group)
+        avPlayer.play()
+        try await waitFor("Displaying the selected caption in the app overlay") {
+            text.contains("mpv probe subtitle")
+        }
+        guard let output = item.outputs.compactMap({ $0 as? AVPlayerItemLegibleOutput }).first,
+              output.suppressesPlayerRendering else {
+            throw ProbeFailure("AVKit native captions must yield to the app overlay inline")
+        }
+        view.setPictureInPicture(true)
+        view.setSubtitleCapture(true) { text = $0 }
+        guard !output.suppressesPlayerRendering, text.isEmpty,
+              item.currentMediaSelection.selectedMediaOption(in: group) == caption else {
+            throw ProbeFailure("Picture in Picture must retain the selected track with native rendering")
+        }
+        view.setPictureInPicture(false)
+        guard output.suppressesPlayerRendering, text.contains("mpv probe subtitle") else {
+            throw ProbeFailure("Returning from Picture in Picture must restore the inline caption overlay")
         }
     }
 

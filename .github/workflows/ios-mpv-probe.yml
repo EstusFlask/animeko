@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-mpv-playback-probe
+  group: ios-mpv-playback-probe-${{ github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -43,7 +43,7 @@ jobs:
           curl --fail --location --retry 3 \
             "https://repo.maven.apache.org/maven2/org/openani/mediamp/$artifact/$mediamp_version/$artifact-$mediamp_version.zip" \
             -o "$RUNNER_TEMP/mediamp.zip"
-          cp app/ios/Animeko/MpvPlayer.swift app/ios/tests/{MediampRuntimeProbe.swift,MpvPlaybackProbe.swift,mpv-probe.yml} "$RUNNER_TEMP/mpv-probe"
+          cp app/ios/Animeko/{MpvPlayer.swift,EnhancedPlayerView.swift,VideoEnhancementRenderer.swift} app/ios/tests/{MediampRuntimeProbe.swift,MpvPlaybackProbe.swift,mpv-probe.yml} "$RUNNER_TEMP/mpv-probe"
           cd "$RUNNER_TEMP/mpv-probe"
           unzip -q "$RUNNER_TEMP/mediamp.zip"
           test -f MediampFFmpegKit.xcframework/Info.plist
@@ -53,6 +53,9 @@ jobs:
             -f lavfi -i 'sine=frequency=720:sample_rate=48000:duration=36' -i probe.srt \
             -map 0:v -map 1:a -map 2:a -map 3:s -c:v libx264 -preset fast -g 30 \
             -c:a:0 eac3 -c:a:1 aac -c:s ass probe.mkv
+          ffmpeg -v error -i probe.mkv -i probe.srt -map 0:v:0 -map 0:a:1 -map 1:s:0 \
+            -c:v copy -c:a copy -c:s mov_text -metadata:s:s:0 language=eng caption-probe.mp4
+          printf '1\n00:00:00,000 --> 00:00:35,000\nmpv external subtitle\n' > probe.srt
           xcodegen generate --spec mpv-probe.yml
       - name: Compile the iPad simulator probe
         working-directory: ${{ runner.temp }}/mpv-probe
