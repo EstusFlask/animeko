@@ -11,17 +11,23 @@ on:
       - 'app/ios/tests/run_mpv_probe.py'
       - '.github/workflows/ios-mpv-probe.yml'
   workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS image for the standalone playback probe
+        type: choice
+        options: [xcode-27, macos-15]
+        default: xcode-27
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-mpv-playback-probe-${{ github.ref_name }}
+  group: ios-mpv-playback-probe-${{ github.ref_name }}-${{ inputs.runner || 'xcode-27' }}
   cancel-in-progress: true
 
 jobs:
   probe:
-    runs-on: xcode-27
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
