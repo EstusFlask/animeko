@@ -26,6 +26,7 @@ targets:
       - EnhancedPlayerView.swift
       - VideoEnhancementRenderer.swift
       - MpvPlaybackProbe.swift
+      - MpvLifecycleProbe.swift
       - path: probe.mkv
         buildPhase: resources
       - path: caption-probe.mp4
@@ -34,7 +35,7 @@ targets:
         buildPhase: resources
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: org.animeko.mpv-playback-probe-control
+        PRODUCT_BUNDLE_IDENTIFIER: org.animeko.mpv-lifecycle-probe
         SWIFT_VERSION: '5.0'
         TARGETED_DEVICE_FAMILY: '1,2'
     dependencies:
@@ -48,6 +49,7 @@ targets:
       path: Info.plist
       properties:
         UILaunchScreen: {}
+        UIBackgroundModes: [audio]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         UIApplicationSceneManifest:

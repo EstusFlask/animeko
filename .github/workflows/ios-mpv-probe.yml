@@ -7,6 +7,7 @@ on:
       - 'app/ios/Animeko/MpvPlayer.swift'
       - 'app/ios/tests/MediampRuntimeProbe.swift'
       - 'app/ios/tests/MpvPlaybackProbe.swift'
+      - 'app/ios/tests/MpvLifecycleProbe.swift'
       - 'app/ios/tests/mpv-probe.yml'
       - 'app/ios/tests/run_mpv_probe.py'
       - '.github/workflows/ios-mpv-probe.yml'
@@ -17,6 +18,10 @@ on:
         type: choice
         options: [xcode-27, macos-15]
         default: xcode-27
+      device_only:
+        description: Build just the standalone physical iPad probe
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -49,21 +54,22 @@ jobs:
           curl --fail --location --retry 3 \
             "https://repo.maven.apache.org/maven2/org/openani/mediamp/$artifact/$mediamp_version/$artifact-$mediamp_version.zip" \
             -o "$RUNNER_TEMP/mediamp.zip"
-          cp app/ios/Animeko/{MpvPlayer.swift,EnhancedPlayerView.swift,VideoEnhancementRenderer.swift} app/ios/tests/{MediampRuntimeProbe.swift,MpvPlaybackProbe.swift,mpv-probe.yml} "$RUNNER_TEMP/mpv-probe"
+          cp app/ios/Animeko/{MpvPlayer.swift,EnhancedPlayerView.swift,VideoEnhancementRenderer.swift} app/ios/tests/{MediampRuntimeProbe.swift,MpvPlaybackProbe.swift,MpvLifecycleProbe.swift,mpv-probe.yml} "$RUNNER_TEMP/mpv-probe"
           cd "$RUNNER_TEMP/mpv-probe"
           unzip -q "$RUNNER_TEMP/mediamp.zip"
           test -f MediampFFmpegKit.xcframework/Info.plist
-          printf '1\n00:00:00,000 --> 00:00:35,000\nmpv probe subtitle\n' > probe.srt
-          ffmpeg -v error -f lavfi -i 'testsrc2=size=320x180:rate=30:duration=36' \
-            -f lavfi -i 'sine=frequency=510:sample_rate=48000:duration=36' \
-            -f lavfi -i 'sine=frequency=720:sample_rate=48000:duration=36' -i probe.srt \
+          printf '1\n00:00:00,000 --> 00:01:29,000\nmpv probe subtitle\n' > probe.srt
+          ffmpeg -v error -f lavfi -i 'testsrc2=size=320x180:rate=30:duration=90' \
+            -f lavfi -i 'sine=frequency=510:sample_rate=48000:duration=90' \
+            -f lavfi -i 'sine=frequency=720:sample_rate=48000:duration=90' -i probe.srt \
             -map 0:v -map 1:a -map 2:a -map 3:s -c:v libx264 -preset fast -g 30 \
             -c:a:0 eac3 -c:a:1 aac -c:s ass probe.mkv
           ffmpeg -v error -i probe.mkv -i probe.srt -map 0:v:0 -map 0:a:1 -map 1:s:0 \
             -c:v copy -c:a copy -c:s mov_text -metadata:s:s:0 language=eng caption-probe.mp4
-          printf '1\n00:00:00,000 --> 00:00:35,000\nmpv external subtitle\n' > probe.srt
+          printf '1\n00:00:00,000 --> 00:01:29,000\nmpv external subtitle\n' > probe.srt
           xcodegen generate --spec mpv-probe.yml
       - name: Compile the iPad simulator probe
+        if: ${{ !inputs.device_only }}
         working-directory: ${{ runner.temp }}/mpv-probe
         run: |
           set -euo pipefail
@@ -86,12 +92,13 @@ jobs:
           path: ${{ runner.temp }}/mpv-probe/MpvPlaybackProbe.ipa
           if-no-files-found: error
       - name: Verify playback, subtitles, repeated rate changes and seeking
+        if: ${{ !inputs.device_only }}
         run: |
           python3 app/ios/tests/run_mpv_probe.py \
             "$RUNNER_TEMP/mpv-probe/build/Build/Products/Debug-iphonesimulator/MpvPlaybackProbe.app" \
             "$RUNNER_TEMP/mpv-probe/probe.mkv" "$RUNNER_TEMP/mpv-probe/results"
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ always() && !inputs.device_only }}
         with:
           name: mpv-playback-results
           path: ${{ runner.temp }}/mpv-probe/results/

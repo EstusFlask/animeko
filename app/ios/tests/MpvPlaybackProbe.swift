@@ -19,8 +19,9 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
         _ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions
     ) {
         guard let scene = scene as? UIWindowScene else { return }
-        let host = UIViewController()
         let window = UIWindow(windowScene: scene)
+        #if targetEnvironment(simulator)
+        let host = UIViewController()
         let viewport = UIView(frame: window.bounds)
         viewport.backgroundColor = .black
         host.view = viewport
@@ -28,6 +29,11 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
         window.makeKeyAndVisible()
         self.window = window
         Task { @MainActor in await run(in: viewport) }
+        #else
+        window.rootViewController = MpvLifecycleProbe()
+        window.makeKeyAndVisible()
+        self.window = window
+        #endif
     }
 
     @MainActor

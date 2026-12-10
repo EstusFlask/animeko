@@ -51,6 +51,7 @@ final class MpvPlayer {
     private var muted = false
     private var aspect: Int32 = 0
     private var hidesNativeSubtitles = false
+    private var applicationActive = true
 
     private static let bitmapSubtitleCodecs: Set<String> = ["dvd_subtitle", "hdmv_pgs_subtitle", "dvb_subtitle", "xsub"]
 
@@ -63,7 +64,7 @@ final class MpvPlayer {
         stop()
         state.status = .opening
         self.playWhenReady = playWhenReady
-        state.paused = !playWhenReady
+        state.paused = !playWhenReady || !applicationActive
         desiredSpeed = 1
         guard let handle = mpv_create() else {
             state.status = .failed
@@ -87,7 +88,7 @@ final class MpvPlayer {
             // Limit queued audio at the previous rate and smooth video timing corrections as it drains.
             ("audio-buffer", "0.08"), ("autosync", "30"),
             ("cache", "yes"), ("demuxer-max-bytes", "32MiB"), ("demuxer-max-back-bytes", "32MiB"),
-            ("pause", playWhenReady ? "no" : "yes"), ("idle", "yes"), ("keep-open", "yes"),
+            ("pause", state.paused ? "yes" : "no"), ("idle", "yes"), ("keep-open", "yes"),
         ]
         guard mpv_set_option(handle, "wid", MPV_FORMAT_INT64, &windowID) >= 0,
               options.allSatisfy({ mpv_set_option_string(handle, $0.0, $0.1) >= 0 }),
@@ -124,14 +125,23 @@ final class MpvPlayer {
 
     func play() {
         playWhenReady = true
-        state.paused = false
-        set("pause", "no")
+        applyPauseState()
     }
 
     func pause() {
         playWhenReady = false
-        state.paused = true
-        set("pause", "yes")
+        applyPauseState()
+    }
+
+    func setApplicationActive(_ active: Bool) {
+        guard applicationActive != active else { return }
+        applicationActive = active
+        if playWhenReady { applyPauseState() }
+    }
+
+    private func applyPauseState() {
+        state.paused = !playWhenReady || !applicationActive
+        set("pause", state.paused ? "yes" : "no")
     }
 
     func stop() {
