@@ -13,6 +13,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -29,6 +30,36 @@ import org.openani.mediamp.source.UriMediaData
 import org.openani.mediamp.test.TestMediampPlayer
 
 class ExternalSubtitleControllerTest {
+    @Test
+    fun `import during restore keeps both subtitle files and the latest selection`() = runTest {
+        val bytes = caption.encodeToByteArray()
+        val stored = CompletableDeferred<RememberedSubtitles>()
+        var lastSave: RememberedSubtitles? = null
+        val memory = object : ExternalSubtitleMemory {
+            override suspend fun load(key: String) = stored.await()
+            override suspend fun save(key: String, subtitles: RememberedSubtitles) {
+                lastSave = subtitles
+            }
+        }
+        val player = TestMediampPlayer(backgroundScope.coroutineContext)
+        val binding = MutableStateFlow<ExternalSubtitleBinding?>(null)
+        val controller = ExternalSubtitleController(player, backgroundScope, memory, binding, StandardTestDispatcher(testScheduler))
+        val media = UriMediaData("https://test/video.mp4")
+        player.setMediaData(media)
+        binding.value = ExternalSubtitleBinding(media, "video")
+        runCurrent()
+
+        assertTrue(controller.select("new.srt", bytes, media))
+        stored.complete(RememberedSubtitles(listOf(RememberedSubtitle("saved.srt", bytes, 100)), "saved.srt"))
+        runCurrent()
+
+        assertEquals(2, controller.tracks.candidates.first().size)
+        assertEquals("new.srt", controller.selected.value?.name)
+        assertEquals(setOf("saved.srt", "new.srt"), lastSave?.files?.map { it.name }?.toSet())
+        assertEquals("new.srt", lastSave?.selectedName)
+        player.close()
+    }
+
     @Test
     fun `saved subtitles are restored for the same video and remain off when disabled`() = runTest {
         val records = mutableMapOf<String, RememberedSubtitles>()

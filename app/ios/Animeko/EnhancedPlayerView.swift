@@ -8,6 +8,7 @@ final class EnhancedPlayerView: UIView {
     private var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
     private let player: AVPlayer
     private var subtitleCapture: PlayerSubtitleCapture?
+    private var pictureInPictureActive = false
 
     private var itemObservation: NSKeyValueObservation?
     private var notifications: [NSObjectProtocol] = []
@@ -56,11 +57,16 @@ final class EnhancedPlayerView: UIView {
     func setSubtitleCapture(_ enabled: Bool, onText: @escaping (String) -> Void) {
         guard !closed else { return }
         if subtitleCapture == nil { subtitleCapture = PlayerSubtitleCapture(player: player) }
-        subtitleCapture?.update(enabled: enabled, onText: onText)
+        subtitleCapture?.update(enabled: enabled, preferNative: pictureInPictureActive, onText: onText)
     }
 
     func setSubtitleDelay(_ delay: Double) {
         subtitleCapture?.setDelay(delay)
+    }
+
+    func setPictureInPicture(_ active: Bool) {
+        pictureInPictureActive = active
+        subtitleCapture?.setPreferNative(active)
     }
 
     override func layoutSubviews() {
@@ -247,6 +253,7 @@ private final class PlayerSubtitleCapture: NSObject, AVPlayerItemLegibleOutputPu
     private var onText: ((String) -> Void)?
     private var text = ""
     private var enabled = false
+    private var preferNative = false
     private var hasTextSamples = false
     private var delaySeconds = 0.0
     private var samples: [(time: Double, text: String)] = []
@@ -273,10 +280,15 @@ private final class PlayerSubtitleCapture: NSObject, AVPlayerItemLegibleOutputPu
         }
     }
 
-    func update(enabled: Bool, onText: @escaping (String) -> Void) {
+    func update(enabled: Bool, preferNative: Bool, onText: @escaping (String) -> Void) {
         self.onText = onText
         self.enabled = enabled
-        output?.suppressesPlayerRendering = enabled && hasTextSamples
+        setPreferNative(preferNative)
+    }
+
+    func setPreferNative(_ preferNative: Bool) {
+        self.preferNative = preferNative
+        output?.suppressesPlayerRendering = enabled && !preferNative && hasTextSamples
         displayCurrentText()
     }
 
@@ -290,7 +302,7 @@ private final class PlayerSubtitleCapture: NSObject, AVPlayerItemLegibleOutputPu
     private func displayCurrentText() {
         let position = player.currentTime().seconds - delaySeconds
         text = samples.last(where: { $0.time <= position })?.text ?? ""
-        onText?(enabled ? text : "")
+        onText?(enabled && !preferNative ? text : "")
     }
 
     private func attach() {
@@ -321,7 +333,7 @@ private final class PlayerSubtitleCapture: NSObject, AVPlayerItemLegibleOutputPu
         samples.append((timestamp, sampleText))
         samples.sort { $0.time < $1.time }
         if !sampleText.isEmpty { hasTextSamples = true }
-        output.suppressesPlayerRendering = enabled && hasTextSamples
+        output.suppressesPlayerRendering = enabled && !preferNative && hasTextSamples
         displayCurrentText()
     }
 

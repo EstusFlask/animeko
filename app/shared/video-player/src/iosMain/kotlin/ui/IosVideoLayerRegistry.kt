@@ -17,15 +17,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.openani.mediamp.MediampPlayer
 import me.him188.ani.app.videoplayer.videoenhancement.VideoEnhancementMode
-import platform.AVFoundation.AVPlayerLayer
+import platform.UIKit.UIView
 import kotlin.native.ref.WeakReference
 
 /**
- * iOS 视频 surface 创建的 `AVPlayerLayer` 注册表.
+ * iOS 视频 surface 注册表。
  *
- * `AVPictureInPictureController` 必须持有渲染视频的 `AVPlayerLayer`, 而 layer 由 [VideoPlayer] 的
- * UIKitView factory 创建. 通过注册表把 layer 暴露给画中画控制器, 模式同 Android 侧的
- * `AndroidVideoSurface.kt`.
+ * [VideoPlayer] 的 UIKitView 提供 `AVPlayerLayer` 和字幕渲染控制，供画中画控制器使用。
  *
  * 所有调用都发生在主线程 (UIKitView factory/update/onRelease 与 Compose 均在主线程), 不做线程同步.
  */
@@ -46,7 +44,7 @@ object IosVideoLayerRegistry {
         enhancementModes.entries.firstOrNull { it.key.get() === player }?.let { return it.value }
         return MutableStateFlow(VideoEnhancementMode.OFF).also { enhancementModes[WeakReference(player)] = it }
     }
-    private val layers = HashMap<WeakReference<MediampPlayer>, WeakReference<AVPlayerLayer>>()
+    private val views = HashMap<WeakReference<MediampPlayer>, WeakReference<UIView>>()
 
     /**
      * 注册表变化计数. 观察者通过收集它来感知新 layer 的出现 (layer 的创建晚于组合期 remember).
@@ -54,35 +52,24 @@ object IosVideoLayerRegistry {
     private val _version = MutableStateFlow(0)
     val version: StateFlow<Int> = _version.asStateFlow()
 
-    fun register(player: MediampPlayer, layer: AVPlayerLayer) {
+    fun register(player: MediampPlayer, view: UIView) {
         sweep()
-        layers[WeakReference(player)] = WeakReference(layer)
+        views.keys.removeAll { it.get() === player }
+        views[WeakReference(player)] = WeakReference(view)
         _version.value += 1
     }
 
-    fun unregister(player: MediampPlayer) {
-        val iterator = layers.entries.iterator()
-        while (iterator.hasNext()) {
-            if (iterator.next().key.get() === player) iterator.remove()
+    fun unregister(player: MediampPlayer, view: UIView) {
+        if (views.entries.removeAll { it.key.get() === player && it.value.get() === view }) {
+            _version.value += 1
         }
-        _version.value += 1
     }
 
-    fun find(player: MediampPlayer): AVPlayerLayer? {
-        for ((key, value) in layers) {
-            if (key.get() === player) return value.get()
-        }
-        return null
-    }
+    fun find(player: MediampPlayer): UIView? = views.entries.firstOrNull { it.key.get() === player }?.value?.get()
 
     private fun sweep() {
         enhancementFailures.keys.removeAll { it.get() == null }
         enhancementModes.keys.removeAll { it.get() == null }
-        val iterator = layers.entries.iterator()
-        while (iterator.hasNext()) {
-            if (iterator.next().key.get() == null) iterator.remove()
-        }
+        views.entries.removeAll { it.key.get() == null || it.value.get() == null }
     }
 }
-
-fun MediampPlayer.findIosVideoLayer(): AVPlayerLayer? = IosVideoLayerRegistry.find(this)
