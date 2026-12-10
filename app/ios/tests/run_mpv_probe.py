@@ -11,7 +11,7 @@ import threading
 import time
 
 
-BUNDLE_ID = "org.animeko.mpv-playback-probe"
+BUNDLE_ID = "org.animeko.mpv-playback-probe-control"
 
 
 class Fixture(http.server.BaseHTTPRequestHandler):

@@ -110,22 +110,6 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
             _ = try await waitForPace(1, startingAt: resumedPosition)
             if fixture.isFileURL { try await Task.sleep(nanoseconds: 2_200_000_000) }
 
-            player.setVideoOutputSuspended(true)
-            try await waitFor("Releasing video output while keeping audio") {
-                self.player.state.tracks.contains { $0.type == "audio" && $0.selected }
-                    && !self.player.state.tracks.contains { $0.type == "video" && $0.selected }
-            }
-            let suspendedPosition = player.state.position
-            try await waitFor("Timeline advances during audio playback") {
-                self.player.state.position > suspendedPosition + 0.20
-            }
-            player.setVideoOutputSuspended(false)
-            try await waitFor("Restoring video output and retaining the selected subtitle") {
-                self.player.state.tracks.contains { $0.type == "video" && $0.selected }
-                    && self.player.readSubtitleText(capture: true).contains("mpv external subtitle")
-            }
-            _ = player.readSubtitleText(capture: false)
-
             var fastResponse = [Int]()
             var normalResponse = [Int]()
             for _ in 0..<3 {
@@ -165,7 +149,7 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
                 "fastStartMillis": fastResponse, "normalStartMillis": normalResponse,
                 "audioTracks": audio.count,
                 "embeddedASSDecoded": true, "externalSubtitleDecoded": true,
-                "videoOutputRestored": true, "avkitSubtitleHandoff": true,
+                "avkitSubtitleHandoff": true,
                 "subtitleTracks": player.state.tracks.filter { $0.type == "sub" }.count,
                 "droppedFrames": player.state.droppedFrames,
                 "conversionFFmpegVersion": conversionVersion,

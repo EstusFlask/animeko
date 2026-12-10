@@ -13,7 +13,7 @@ targets:
     sources: [MediampRuntimeProbe.swift]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: org.animeko.mpv-playback-probe.conversion-runtime
+        PRODUCT_BUNDLE_IDENTIFIER: org.animeko.mpv-playback-probe-control.conversion-runtime
         GENERATE_INFOPLIST_FILE: 'YES'
         SWIFT_VERSION: '5.0'
     dependencies:
@@ -34,7 +34,7 @@ targets:
         buildPhase: resources
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: org.animeko.mpv-playback-probe
+        PRODUCT_BUNDLE_IDENTIFIER: org.animeko.mpv-playback-probe-control
         SWIFT_VERSION: '5.0'
         TARGETED_DEVICE_FAMILY: '1,2'
     dependencies:
