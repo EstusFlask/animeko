@@ -38,6 +38,7 @@ final class MpvPlayer {
     }
 
     let view = UIView()
+    private let sampleBufferLayer: AVSampleBufferDisplayLayer?
     private(set) var state = State()
     private(set) var playWhenReady = false
     private var client: OpaquePointer?
@@ -55,7 +56,8 @@ final class MpvPlayer {
 
     private static let bitmapSubtitleCodecs: Set<String> = ["dvd_subtitle", "hdmv_pgs_subtitle", "dvb_subtitle", "xsub"]
 
-    init() {
+    init(sampleBufferLayer: AVSampleBufferDisplayLayer? = nil) {
+        self.sampleBufferLayer = sampleBufferLayer
         view.backgroundColor = .black
         view.isUserInteractionEnabled = false
     }
@@ -74,17 +76,28 @@ final class MpvPlayer {
         let screen = view.window?.screen ?? UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive && $0.keyWindow != nil }?.screen ?? UIScreen.main
-        let image = MpvMetalView(frame: view.bounds, screen: screen)
-        image.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(image)
-        surface = image
-
-        var windowID = Int64(Int(bitPattern: Unmanaged.passUnretained(image.metalLayer).toOpaque()))
-        let options = [
+        let displayLayer: CALayer
+        let displayOptions: [(String, String)]
+        if let sampleBufferLayer {
+            displayLayer = sampleBufferLayer
+            displayOptions = [
+                ("vo", "avfoundation"),
+                ("avfoundation-composite-osd", "yes"),
+                ("hwdec", "videotoolbox"),
+            ]
+        } else {
+            let image = MpvMetalView(frame: view.bounds, screen: screen)
+            image.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            view.addSubview(image)
+            surface = image
+            displayLayer = image.metalLayer
+            displayOptions = [("vo", "gpu-next"), ("gpu-api", "vulkan"), ("gpu-context", "moltenvk"), ("hwdec", "auto-safe")]
+        }
+        var windowID = Int64(Int(bitPattern: Unmanaged.passUnretained(displayLayer).toOpaque()))
+        let options = displayOptions + [
             ("config", "no"), ("terminal", "no"), ("input-default-bindings", "no"), ("sub-auto", "no"),
             ("sub-use-margins", "no"),
-            ("vo", "gpu-next"), ("gpu-api", "vulkan"), ("gpu-context", "moltenvk"),
-            ("hwdec", "auto-safe"), ("ao", "audiounit"), ("hr-seek", "yes"),
+            ("ao", "audiounit"), ("hr-seek", "yes"),
             // Limit queued audio at the previous rate and smooth video timing corrections as it drains.
             ("audio-buffer", "0.08"), ("autosync", "30"),
             ("cache", "yes"), ("demuxer-max-bytes", "32MiB"), ("demuxer-max-back-bytes", "32MiB"),
@@ -157,10 +170,11 @@ final class MpvPlayer {
         oldSurface?.removeFromSuperview()
         surface = nil
         if let handle = client {
+            let sampleBufferLayer = self.sampleBufferLayer
             client = nil
             // Keep the layer alive until the native video output releases it.
             DispatchQueue.global(qos: .utility).async {
-                withExtendedLifetime(oldSurface) { mpv_terminate_destroy(handle) }
+                withExtendedLifetime((oldSurface, sampleBufferLayer)) { mpv_terminate_destroy(handle) }
             }
         }
     }
