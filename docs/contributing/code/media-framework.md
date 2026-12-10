@@ -90,7 +90,7 @@ APP 可能会有 50 个左右的 `MediaSource` 实例。
 
 ### iOS 容器兼容处理
 
-Emby 和 WebDAV 原文件使用 mpv，网页和 HLS 资源交给 AVPlayer。
+Emby 和 WebDAV 原文件使用 mpv，网页和 HLS 资源交给 AVPlayer。启用自动画中画时，Emby 优先向服务器协商 AVPlayer 兼容地址。
 原文件标记和测试入口见 [iOS 原文件播放](media/ios-original-playback.md)。
 
 AVKit 对网络 H.264、HEVC、AV1 Matroska（至多一条音轨），以及需要兼容处理的对应 MP4，使用本地 HLS EVENT 播放列表。

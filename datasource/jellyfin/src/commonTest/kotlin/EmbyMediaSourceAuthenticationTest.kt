@@ -49,7 +49,7 @@ class EmbyMediaSourceAuthenticationTest {
                 jsonResponse("""{"Items":[{"Name":"Movie","Id":"123","Type":"Movie"}]}""")
             }
         }.use { client ->
-            val source = EmbyMediaSource(apiKeyConfig(), client.asScopedHttpClient(), avkitPlayback = true)
+            val source = EmbyMediaSource(apiKeyConfig(), client.asScopedHttpClient(), avkitPlayback = { true })
             val media = source.fetch(movieRequest()).results.toList().single().media
             val video = source.resolveApiVideoForDownload(media)!!
             assertEquals("/videos/123/original.mkv", Url(video.m3u8Url).encodedPath)
@@ -60,6 +60,7 @@ class EmbyMediaSourceAuthenticationTest {
     @Test
     fun `AVKit negotiates HLS for incompatible media instead of downloading the original file`() = runTest {
         var stopped = false
+        var automaticPictureInPicture = true
         mockClient { request ->
             if (request.url.encodedPath.endsWith("ActiveEncodings")) {
                 assertEquals("DELETE", request.method.value)
@@ -68,6 +69,10 @@ class EmbyMediaSourceAuthenticationTest {
                 stopped = true
                 jsonResponse("", HttpStatusCode.NoContent)
             } else if (request.url.encodedPath.endsWith("PlaybackInfo")) {
+                if (!automaticPictureInPicture) {
+                    assertEquals("GET", request.method.value)
+                    return@mockClient jsonResponse("""{"MediaSources":[{"DirectStreamUrl":"/Videos/123/original.mkv"}]}""")
+                }
                 assertEquals("POST", request.method.value)
                 val body = Json.parseToJsonElement((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()).jsonObject
                 assertTrue(body.containsKey("DeviceProfile"))
@@ -77,13 +82,40 @@ class EmbyMediaSourceAuthenticationTest {
                 jsonResponse("""{"Items":[{"Name":"Movie","Id":"123","Type":"Movie"}]}""")
             }
         }.use { client ->
-            val source = EmbyMediaSource(apiKeyConfig(), client.asScopedHttpClient(), avkitPlayback = true)
+            val source = EmbyMediaSource(apiKeyConfig(), client.asScopedHttpClient(), avkitPlayback = { automaticPictureInPicture })
             val media = source.fetch(movieRequest()).results.toList().single().media
             val video = source.resolveApiVideo(media)!!
             assertEquals("/Videos/123/master.m3u8", Url(video.m3u8Url).encodedPath)
+            assertFalse(video.preferOriginalFilePlayback)
             assertFalse(stopped)
             video.onClose!!()
             assertTrue(stopped)
+
+            automaticPictureInPicture = false
+            val original = source.resolveApiVideo(media)!!
+            assertTrue(original.preferOriginalFilePlayback)
+            assertEquals("/Videos/123/original.mkv", Url(original.m3u8Url).encodedPath)
+        }
+    }
+
+    @Test
+    fun `AVKit uses server approved direct play with no transcoding session`() = runTest {
+        mockClient { request ->
+            if (request.url.encodedPath.endsWith("PlaybackInfo")) {
+                assertEquals("POST", request.method.value)
+                jsonResponse("""{"PlaySessionId":"session","MediaSources":[{"SupportsDirectPlay":true,
+                    "DirectStreamUrl":"/Videos/123/movie.mp4","SupportsTranscoding":true,
+                    "TranscodingUrl":"/Videos/123/master.m3u8"}]}""")
+            } else {
+                jsonResponse("""{"Items":[{"Name":"Movie","Id":"123","Type":"Movie"}]}""")
+            }
+        }.use { client ->
+            val source = EmbyMediaSource(apiKeyConfig(), client.asScopedHttpClient(), avkitPlayback = { true })
+            val media = source.fetch(movieRequest()).results.toList().single().media
+            val video = source.resolveApiVideo(media)!!
+            assertEquals("/Videos/123/movie.mp4", Url(video.m3u8Url).encodedPath)
+            assertFalse(video.preferOriginalFilePlayback)
+            assertEquals(null, video.onClose)
         }
     }
 
@@ -99,9 +131,11 @@ class EmbyMediaSourceAuthenticationTest {
                 jsonResponse("""{"Items":[{"Name":"Movie","Id":"123","Type":"Movie"}]}""")
             }
         }.use { client ->
-            val source = EmbyMediaSource(apiKeyConfig(), client.asScopedHttpClient(), avkitPlayback = true)
+            val source = EmbyMediaSource(apiKeyConfig(), client.asScopedHttpClient(), avkitPlayback = { true })
             val media = source.fetch(movieRequest()).results.toList().single().media
-            assertEquals("/videos/123/original.mkv", Url(source.resolveApiVideo(media)!!.m3u8Url).encodedPath)
+            val video = source.resolveApiVideo(media)!!
+            assertEquals("/videos/123/original.mkv", Url(video.m3u8Url).encodedPath)
+            assertTrue(video.preferOriginalFilePlayback)
             assertEquals(listOf("POST", "GET"), methods)
         }
     }
