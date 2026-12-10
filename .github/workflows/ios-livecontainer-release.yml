@@ -123,7 +123,7 @@ jobs:
           properties = Path("gradle.properties")
           text = properties.read_text(encoding="utf-8")
           app_version = re.search(r"(?m)^version\.name=([^\r\n]+)", text).group(1).split("-", 1)[0]
-          # Xcode's CocoaPods invocation owns the Release framework link.
+          # The CocoaPods syncFramework task builds the Release framework before the Xcode archive.
           arm_runner = os.environ["RUNNER_ARCH"] == "ARM64"
           settings = {
               "version.name": app_version,
@@ -205,6 +205,7 @@ jobs:
           print(f"Verified prepared CocoaPods repository: {sources}")
           PY
           grep -q ':syncFramework' app/shared/application/application.podspec
+          grep -q 'OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED' app/shared/application/application.podspec
           test "${OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED:-NO}" != YES
 
       - name: Build Release IPA - upstream task
@@ -222,10 +223,22 @@ jobs:
           ) > >(tee build-diagnostics/resources.log) 2>&1 &
           monitor_pid=$!
           trap 'kill "$monitor_pid" 2>/dev/null || true' EXIT
-          # CocoaPods invokes syncFramework with the Xcode platform settings.
-          # Exclude only the outer invocation's framework link; the independent
-          # CocoaPods invocation performs the optimized Release link once.
-          ./gradlew :app:ios:buildReleaseIpa \
+          # Link the CocoaPods framework with the device archive settings while Xcode is idle.
+          ./gradlew --stop
+          ./gradlew :app:shared:application:syncFramework --no-daemon \
+            -Pkotlin.native.cocoapods.platform=iphoneos \
+            -Pkotlin.native.cocoapods.archs=arm64 \
+            -Pkotlin.native.cocoapods.configuration=Release \
+            --stacktrace --console=plain \
+            2>&1 | tee build-diagnostics/native-framework.log
+          framework=app/shared/application/build/cocoapods/framework/application.framework
+          test -s "$framework/Headers/application.h"
+          bash "$RUNNER_TEMP/verify-arm64.sh" "$framework/application"
+          xcrun otool -L "$framework/application" > build-diagnostics/application-dylibs.txt
+          grep -Fq '@rpath/MediampFFmpegKit.framework/MediampFFmpegKit' build-diagnostics/application-dylibs.txt
+
+          # The archive uses this framework through the generated CocoaPods integration.
+          OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED=YES ./gradlew :app:ios:buildReleaseIpa \
             -x :app:shared:application:linkPodReleaseFrameworkIosArm64 \
             "-Dorg.gradle.jvmargs=-Xmx$OUTER_GRADLE_HEAP -Dfile.encoding=UTF-8" \
             --stacktrace --console=plain \
