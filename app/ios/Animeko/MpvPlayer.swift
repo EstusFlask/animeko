@@ -4,7 +4,7 @@
  */
 
 import AVFoundation
-import Libmpv
+import MPVKit
 import QuartzCore
 import UIKit
 
