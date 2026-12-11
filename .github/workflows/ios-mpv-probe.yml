@@ -54,6 +54,11 @@ jobs:
           original = "try BuildFFMPEG().buildALL()"
           assert source.count(original) == 1
           entry.write_text(source.replace(original, "try ZipBaseBuild(library: .FFmpeg).buildALL()"))
+          builder = Path("Sources/BuildScripts/XCFrameworkBuild/base.swift")
+          source = builder.read_text()
+          manifest = "        try generatePackageManagerFile()\n"
+          assert source.count(manifest) == 1
+          builder.write_text(source.replace(manifest, ""))
           PY
           ffmpeg_dir=dist/FFmpeg-n8.1.2
           mkdir -p "$ffmpeg_dir"
