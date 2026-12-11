@@ -3,8 +3,6 @@
  * Use of this source code is governed by the GNU AGPLv3 license.
  */
 
-import AVFoundation
-import AVKit
 import UIKit
 
 @main
@@ -22,177 +20,121 @@ final class MpvSampleBufferProbeScene: UIResponder, UIWindowSceneDelegate {
     }
 }
 
-private final class SampleBufferView: UIView {
-    override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }
-    var videoLayer: AVSampleBufferDisplayLayer { layer as! AVSampleBufferDisplayLayer }
-}
-
-@MainActor
-private final class MpvSampleBufferProbe: UIViewController, AVPictureInPictureControllerDelegate,
-    AVPictureInPictureSampleBufferPlaybackDelegate {
-    private let video = SampleBufferView()
-    private let statusLabel = UILabel()
-    private lazy var player = MpvPlayer(sampleBufferLayer: video.videoLayer)
-    private var pictureInPicture: AVPictureInPictureController?
-    private var immediateFrames = true
-    private var fast = false
-    private var samples: [[String: Any]] = []
+private final class MpvSampleBufferProbe: UIViewController {
+    private let player = MpvPlayer()
+    private let status = UILabel()
+    private var automatic = true
+    private var lastPiP = false
+    private var timer: Timer?
+    private var samples = [[String: Any]]()
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .black
-        video.frame = view.bounds
-        video.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(video)
-        video.videoLayer.videoGravity = .resizeAspect
-        statusLabel.textColor = .white
-        statusLabel.backgroundColor = .black
-        statusLabel.text = "Original Matroska source"
-        statusLabel.setContentHuggingPriority(.required, for: .horizontal)
+        player.view.frame = view.bounds
+        player.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(player.view)
+        status.textColor = .white
+        status.text = "Ready"
         let bar = UIStackView(arrangedSubviews: [
             button("Play MKV", #selector(open)),
-            button("Timing mode", #selector(toggleTiming)),
-            button("External subtitle", #selector(selectExternalSubtitle)),
-            button("1× / 2.5×", #selector(toggleRate)),
-            button("Start PiP", #selector(startPictureInPicture)),
-            statusLabel,
+            button("External SRT", #selector(useExternalSubtitle)),
+            button("1× / 2.5×", #selector(changeSpeed)),
+            button("Start PiP", #selector(startPiP)),
+            button("Toggle auto PiP", #selector(changeAutomatic)),
+            status,
         ])
-        bar.spacing = 14
+        bar.spacing = 10
         bar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(bar)
         NSLayoutConstraint.activate([
             bar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
             bar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
         ])
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(willResign), name: UIApplication.willResignActiveNotification, object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(didActivate), name: UIApplication.didBecomeActiveNotification, object: nil
+        )
+        timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in self?.monitorPiP() }
     }
+
+    deinit { timer?.invalidate() }
 
     private func button(_ title: String, _ action: Selector) -> UIButton {
         let button = UIButton(configuration: .filled())
         button.setTitle(title, for: .normal)
-        button.setContentHuggingPriority(.required, for: .horizontal)
         button.addTarget(self, action: action, for: .touchUpInside)
         return button
     }
 
     @objc private func open() {
-        guard player.state.status == .idle, let url = Bundle.main.url(forResource: "probe", withExtension: "mkv") else { return }
-        if !immediateFrames {
-            var timebase: CMTimebase?
-            CMTimebaseCreateWithSourceClock(
-                allocator: kCFAllocatorDefault, sourceClock: CMClockGetHostTimeClock(), timebaseOut: &timebase
-            )
-            if let timebase {
-                video.videoLayer.controlTimebase = timebase
-                CMTimebaseSetTime(timebase, time: .zero)
-                CMTimebaseSetRate(timebase, rate: 1)
-            }
-        }
+        guard let url = Bundle.main.url(forResource: "probe", withExtension: "mkv") else { return }
+        samples = []
         player.open(url, headers: [:], playWhenReady: true)
-        player.setVolume(0.08, muted: false)
-        Task { @MainActor in
-            for _ in 0..<100 {
-                if player.state.position > 0.5, let track = player.state.tracks.first(where: { $0.type == "sub" }) {
-                    player.selectSubtitle(track.id)
-                    configurePictureInPicture()
-                    capture("embedded")
-                    return
-                }
-                if player.state.status == .failed { break }
-                try? await Task.sleep(nanoseconds: 50_000_000)
+        player.setVolume(0.06, muted: false)
+        player.setPictureInPictureAutomatic(automatic)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self else { return }
+            if let track = self.player.state.tracks.first(where: { $0.type == "sub" }) {
+                self.player.selectSubtitle(track.id)
             }
-            capture("open-incomplete")
+            self.record("opened")
         }
     }
 
-    @objc private func toggleTiming() {
-        if player.state.status == .idle {
-            immediateFrames.toggle()
-            statusLabel.text = immediateFrames ? "Immediate frames" : "Timed frames"
-        }
-    }
-
-    private func configurePictureInPicture() {
-        guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
-        let source = AVPictureInPictureController.ContentSource(
-            sampleBufferDisplayLayer: video.videoLayer, playbackDelegate: self
-        )
-        let controller = AVPictureInPictureController(contentSource: source)
-        controller.delegate = self
-        controller.canStartPictureInPictureAutomaticallyFromInline = true
-        pictureInPicture = controller
-        controller.invalidatePlaybackState()
-    }
-
-    @objc private func selectExternalSubtitle() {
+    @objc private func useExternalSubtitle() {
         guard let url = Bundle.main.url(forResource: "probe", withExtension: "srt") else { return }
-        capture(player.addSubtitle(url.absoluteString) ? "external" : "external-failed")
+        record(player.addSubtitle(url.absoluteString) ? "external" : "external-error")
     }
 
-    @objc private func toggleRate() {
-        fast.toggle()
-        player.setSpeed(fast ? 2.5 : 1)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.capture("rate") }
+    @objc private func changeSpeed() {
+        player.setSpeed(player.state.speed > 1.5 ? 1 : 2.5)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.record("rate-changed") }
     }
 
-    @objc private func startPictureInPicture() {
-        guard pictureInPicture?.isPictureInPicturePossible == true else {
-            capture("not-possible")
-            return
+    @objc private func startPiP() { player.enterPictureInPicture() }
+
+    @objc private func changeAutomatic() {
+        automatic.toggle()
+        player.setPictureInPictureAutomatic(automatic)
+        record(automatic ? "auto-on" : "auto-off")
+    }
+
+    @objc private func willResign() {
+        player.setApplicationActive(false)
+        record("inactive")
+    }
+
+    @objc private func didActivate() {
+        player.setApplicationActive(true)
+        record("active")
+    }
+
+    private func monitorPiP() {
+        let active = player.isInPictureInPicture
+        guard active != lastPiP else { return }
+        lastPiP = active
+        record(active ? "pip-start" : "pip-stop")
+        if active {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.record("pip-after-two-seconds") }
         }
-        pictureInPicture?.invalidatePlaybackState()
-        pictureInPicture?.startPictureInPicture()
     }
 
-    private func capture(_ event: String) {
-        statusLabel.text = event
+    private func record(_ event: String) {
         let state = player.state
+        status.text = event + (player.supportsPictureInPicture ? " · sample buffers" : " · Metal")
         samples.append([
-            "event": event, "position": state.position, "rate": state.speed, "droppedFrames": state.droppedFrames,
-            "width": state.width, "height": state.height, "subtitles": state.tracks.filter { $0.type == "sub" }.count,
-            "immediateFrames": immediateFrames, "layerStatus": video.videoLayer.status.rawValue,
+            "event": event, "position": state.position, "rate": state.speed, "paused": state.paused,
+            "width": state.width, "height": state.height, "droppedFrames": state.droppedFrames,
+            "pictureInPictureSupported": player.supportsPictureInPicture,
+            "pictureInPicturePossible": player.isPictureInPicturePossible, "pictureInPictureActive": player.isInPictureInPicture,
+            "primarySubtitle": player.primarySubtitleId(),
         ])
         let path = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("sample-buffer-pip.json")
         if let data = try? JSONSerialization.data(withJSONObject: samples) {
             try? data.write(to: path, options: .atomic)
         }
-    }
-
-    func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
-        capture("did-start")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.capture("pip-two-seconds") }
-    }
-
-    func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
-        capture("did-stop")
-    }
-
-    func pictureInPictureController(_ controller: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
-        capture("failed: \(error.localizedDescription)")
-    }
-
-    func pictureInPictureController(_ controller: AVPictureInPictureController, setPlaying playing: Bool) {
-        if playing { player.play() } else { player.pause() }
-        controller.invalidatePlaybackState()
-    }
-
-    func pictureInPictureControllerTimeRangeForPlayback(_ controller: AVPictureInPictureController) -> CMTimeRange {
-        guard player.state.duration > 0 else { return .invalid }
-        let duration: CMTime = immediateFrames ? .positiveInfinity : CMTime(seconds: player.state.duration, preferredTimescale: 1000)
-        return CMTimeRange(start: .zero, duration: duration)
-    }
-
-    func pictureInPictureControllerIsPlaybackPaused(_ controller: AVPictureInPictureController) -> Bool {
-        player.state.paused
-    }
-
-    func pictureInPictureController(_ controller: AVPictureInPictureController, didTransitionToRenderSize size: CMVideoDimensions) {}
-
-    func pictureInPictureController(
-        _ controller: AVPictureInPictureController, skipByInterval interval: CMTime, completion completionHandler: @escaping () -> Void
-    ) {
-        guard interval.seconds.isFinite else { completionHandler(); return }
-        let position = min(max(0, player.state.position + interval.seconds), player.state.duration)
-        player.seek(to: Int64(position * 1000), completion: completionHandler)
     }
 }

@@ -4,6 +4,7 @@
  */
 
 import AVFoundation
+import AVKit
 import Libmpv
 import QuartzCore
 import UIKit
@@ -15,6 +16,7 @@ final class MpvPlayer {
         let id: Int32
         let type: String
         let name: String
+        let language: String?
         let selected: Bool
     }
 
@@ -38,11 +40,11 @@ final class MpvPlayer {
     }
 
     let view = UIView()
-    private let sampleBufferLayer: AVSampleBufferDisplayLayer?
     private(set) var state = State()
     private(set) var playWhenReady = false
     private var client: OpaquePointer?
     private var surface: MpvMetalView?
+    private var sampleBufferOutput: MpvSampleBufferOutput?
     private var timer: Timer?
     private var activeSeek: Seek?
     private var nextSeek: Seek?
@@ -52,12 +54,18 @@ final class MpvPlayer {
     private var muted = false
     private var aspect: Int32 = 0
     private var hidesNativeSubtitles = false
+    private var capturesNativeSubtitles = false
     private var applicationActive = true
+    private var automaticallyEntersPictureInPicture = false
+    private var pictureInPictureTransition: DispatchWorkItem?
+
+    var supportsPictureInPicture: Bool { sampleBufferOutput != nil }
+    var isPictureInPicturePossible: Bool { sampleBufferOutput?.isPossible == true }
+    var isInPictureInPicture: Bool { sampleBufferOutput?.isActive == true }
 
     private static let bitmapSubtitleCodecs: Set<String> = ["dvd_subtitle", "hdmv_pgs_subtitle", "dvb_subtitle", "xsub"]
 
-    init(sampleBufferLayer: AVSampleBufferDisplayLayer? = nil) {
-        self.sampleBufferLayer = sampleBufferLayer
+    init() {
         view.backgroundColor = .black
         view.isUserInteractionEnabled = false
     }
@@ -76,25 +84,28 @@ final class MpvPlayer {
         let screen = view.window?.screen ?? UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive && $0.keyWindow != nil }?.screen ?? UIScreen.main
-        let displayLayer: CALayer
-        let displayOptions: [(String, String)]
-        if let sampleBufferLayer {
-            displayLayer = sampleBufferLayer
-            displayOptions = [
-                ("vo", "avfoundation"),
-                ("avfoundation-composite-osd", "yes"),
-                ("hwdec", "videotoolbox"),
-            ]
+        let layer: CALayer
+        let outputOptions: [(String, String)]
+        if UIDevice.current.userInterfaceIdiom == .pad,
+           AVPictureInPictureController.isPictureInPictureSupported(),
+           mpv_set_option_string(handle, "avfoundation-composite-osd", "yes") >= 0 {
+            let output = MpvSampleBufferOutput(player: self, frame: view.bounds)
+            output.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            view.addSubview(output)
+            sampleBufferOutput = output
+            layer = output.displayLayer
+            outputOptions = [("vo", "avfoundation"), ("hwdec", "videotoolbox")]
         } else {
             let image = MpvMetalView(frame: view.bounds, screen: screen)
             image.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             view.addSubview(image)
             surface = image
-            displayLayer = image.metalLayer
-            displayOptions = [("vo", "gpu-next"), ("gpu-api", "vulkan"), ("gpu-context", "moltenvk"), ("hwdec", "auto-safe")]
+            layer = image.metalLayer
+            outputOptions = [("vo", "gpu-next"), ("gpu-api", "vulkan"), ("gpu-context", "moltenvk"), ("hwdec", "auto-safe")]
         }
-        var windowID = Int64(Int(bitPattern: Unmanaged.passUnretained(displayLayer).toOpaque()))
-        let options = displayOptions + [
+
+        var windowID = Int64(Int(bitPattern: Unmanaged.passUnretained(layer).toOpaque()))
+        let options = outputOptions + [
             ("config", "no"), ("terminal", "no"), ("input-default-bindings", "no"), ("sub-auto", "no"),
             ("sub-use-margins", "no"),
             ("ao", "audiounit"), ("hr-seek", "yes"),
@@ -149,12 +160,42 @@ final class MpvPlayer {
     func setApplicationActive(_ active: Bool) {
         guard applicationActive != active else { return }
         applicationActive = active
-        if playWhenReady { applyPauseState() }
+        pictureInPictureTransition?.cancel()
+        pictureInPictureTransition = nil
+        if active {
+            exitPictureInPicture()
+        } else if playWhenReady && automaticallyEntersPictureInPicture && isPictureInPicturePossible && !isInPictureInPicture {
+            // Keep frames flowing while AVKit begins the system animation.
+            let transition = DispatchWorkItem { [weak self] in
+                self?.pictureInPictureTransition = nil
+                self?.applyPauseState()
+            }
+            pictureInPictureTransition = transition
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: transition)
+        }
+        applyPauseState()
     }
 
     private func applyPauseState() {
-        state.paused = !playWhenReady || !applicationActive
+        let canRender = applicationActive || pictureInPictureTransition != nil || sampleBufferOutput?.isPresenting == true
+        state.paused = !playWhenReady || !canRender
         set("pause", state.paused ? "yes" : "no")
+        sampleBufferOutput?.invalidatePlaybackState()
+    }
+
+    func setPictureInPictureAutomatic(_ enabled: Bool) {
+        automaticallyEntersPictureInPicture = enabled
+        sampleBufferOutput?.setAutomatic(enabled)
+    }
+
+    func enterPictureInPicture() { sampleBufferOutput?.start() }
+    func exitPictureInPicture() { sampleBufferOutput?.stop() }
+
+    fileprivate func pictureInPicturePresentationChanged() {
+        pictureInPictureTransition?.cancel()
+        pictureInPictureTransition = nil
+        _ = readSubtitleText(capture: capturesNativeSubtitles)
+        applyPauseState()
     }
 
     func stop() {
@@ -164,17 +205,23 @@ final class MpvPlayer {
         nextSeek = nil
         sawSeekEvent = false
         hidesNativeSubtitles = false
+        capturesNativeSubtitles = false
+        pictureInPictureTransition?.cancel()
+        pictureInPictureTransition = nil
         state = State()
         playWhenReady = false
         let oldSurface = surface
         oldSurface?.removeFromSuperview()
         surface = nil
+        let oldSampleBufferOutput = sampleBufferOutput
+        sampleBufferOutput = nil
+        oldSampleBufferOutput?.dispose()
+        oldSampleBufferOutput?.removeFromSuperview()
         if let handle = client {
-            let sampleBufferLayer = self.sampleBufferLayer
             client = nil
             // Keep the layer alive until the native video output releases it.
             DispatchQueue.global(qos: .utility).async {
-                withExtendedLifetime((oldSurface, sampleBufferLayer)) { mpv_terminate_destroy(handle) }
+                withExtendedLifetime((oldSurface, oldSampleBufferOutput)) { mpv_terminate_destroy(handle) }
             }
         }
     }
@@ -204,16 +251,42 @@ final class MpvPlayer {
     func setAspectRatio(_ mode: Int32) {
         aspect = mode
         surface?.aspectMode = mode
+        sampleBufferOutput?.displayLayer.videoGravity = switch mode {
+        case 1: .resize
+        case 2: .resizeAspectFill
+        default: .resizeAspect
+        }
     }
 
     func selectAudio(_ id: Int32) { set("aid", id >= 0 ? String(id) : "no") }
     func selectSubtitle(_ id: Int32) { set("sid", id >= 0 ? String(id) : "no") }
     func setSubtitleDelay(_ seconds: Double) { set("sub-delay", String(seconds)) }
 
+    func primarySubtitleId() -> Int32 {
+        guard let client else { return -1 }
+        var id: Int64 = -1
+        guard mpv_get_property(client, "current-tracks/sub/id", MPV_FORMAT_INT64, &id) >= 0 else { return -1 }
+        return Int32(clamping: id)
+    }
+
+    func selectSubtitleForSampling(_ id: Int32) -> Bool {
+        guard let client else { return false }
+        if id == primarySubtitleId(), id >= 0 { return true }
+        guard mpv_set_property_string(client, "secondary-sub-visibility", "no") >= 0 else { return false }
+        return mpv_set_property_string(client, "secondary-sid", id >= 0 ? String(id) : "no") >= 0
+    }
+
+    func readSubtitleSample(_ id: Int32) -> String {
+        guard let client else { return "" }
+        return stringProperty(id == primarySubtitleId() ? "sub-text" : "secondary-sub-text", on: client) ?? ""
+    }
+
     func readSubtitleText(capture: Bool) -> String {
+        capturesNativeSubtitles = capture
         guard let client else { return "" }
         let codec = capture ? stringProperty("current-tracks/sub/codec", on: client) : nil
-        let shouldHide = codec.map { !Self.bitmapSubtitleCodecs.contains($0) } ?? false
+        let hasText = codec.map { !Self.bitmapSubtitleCodecs.contains($0) } ?? false
+        let shouldHide = hasText && sampleBufferOutput?.isPresenting != true
         if shouldHide != hidesNativeSubtitles {
             guard mpv_set_property_string(client, "sub-visibility", shouldHide ? "no" : "yes") >= 0 else { return "" }
             hidesNativeSubtitles = shouldHide
@@ -291,6 +364,11 @@ final class MpvPlayer {
 
     private func readEvents() {
         guard let client else { return }
+        defer {
+            if state.status == .ready && state.width > 0 && state.position > 0.5 {
+                sampleBufferOutput?.prepare(automatic: automaticallyEntersPictureInPicture)
+            }
+        }
         while self.client == client, let pointer = mpv_wait_event(client, 0) {
             let event = pointer.pointee
             switch event.event_id {
@@ -387,8 +465,110 @@ final class MpvPlayer {
             }
             guard let id else { return nil }
             return Track(id: id, type: type, name: title.isEmpty ? (language.isEmpty ? "#\(id)" : language) : title,
-                         selected: selected)
+                         language: language.isEmpty ? nil : language, selected: selected)
         }
+    }
+}
+
+private final class MpvSampleBufferOutput: UIView, AVPictureInPictureControllerDelegate,
+    AVPictureInPictureSampleBufferPlaybackDelegate {
+    override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }
+
+    var displayLayer: AVSampleBufferDisplayLayer { layer as! AVSampleBufferDisplayLayer }
+    var isPossible: Bool { controller?.isPictureInPicturePossible == true }
+    var isActive: Bool { controller?.isPictureInPictureActive == true }
+    private(set) var isPresenting = false
+    private weak var player: MpvPlayer?
+    private var controller: AVPictureInPictureController?
+
+    init(player: MpvPlayer, frame: CGRect) {
+        self.player = player
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        displayLayer.videoGravity = .resizeAspect
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    func prepare(automatic: Bool) {
+        guard controller == nil, window != nil else { return }
+        let source = AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer: displayLayer, playbackDelegate: self)
+        let pip = AVPictureInPictureController(contentSource: source)
+        pip.delegate = self
+        pip.canStartPictureInPictureAutomaticallyFromInline = automatic
+        controller = pip
+        pip.invalidatePlaybackState()
+    }
+
+    func setAutomatic(_ enabled: Bool) {
+        controller?.canStartPictureInPictureAutomaticallyFromInline = enabled
+    }
+
+    func invalidatePlaybackState() { controller?.invalidatePlaybackState() }
+
+    func start() {
+        guard isPossible && !isPresenting else { return }
+        controller?.startPictureInPicture()
+    }
+
+    func stop() {
+        if isActive { controller?.stopPictureInPicture() }
+    }
+
+    func dispose() {
+        stop()
+        controller?.delegate = nil
+        controller = nil
+    }
+
+    func pictureInPictureControllerWillStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        isPresenting = true
+        player?.pictureInPicturePresentationChanged()
+    }
+
+    func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        isPresenting = false
+        player?.pictureInPicturePresentationChanged()
+    }
+
+    func pictureInPictureController(
+        _ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error
+    ) {
+        isPresenting = false
+        player?.pictureInPicturePresentationChanged()
+    }
+
+    func pictureInPictureController(
+        _ pictureInPictureController: AVPictureInPictureController,
+        restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
+    ) {
+        completionHandler(true)
+    }
+
+    func pictureInPictureController(_ controller: AVPictureInPictureController, setPlaying playing: Bool) {
+        if playing { player?.play() } else { player?.pause() }
+    }
+
+    func pictureInPictureControllerTimeRangeForPlayback(_ controller: AVPictureInPictureController) -> CMTimeRange {
+        guard let player, player.state.status == .ready || player.state.status == .ended else { return .invalid }
+        return CMTimeRange(start: .zero, duration: .positiveInfinity)
+    }
+
+    func pictureInPictureControllerIsPlaybackPaused(_ controller: AVPictureInPictureController) -> Bool {
+        player?.state.paused ?? true
+    }
+
+    func pictureInPictureController(
+        _ controller: AVPictureInPictureController, didTransitionToRenderSize newRenderSize: CMVideoDimensions
+    ) {}
+
+    func pictureInPictureController(
+        _ controller: AVPictureInPictureController, skipByInterval skipInterval: CMTime, completion completionHandler: @escaping () -> Void
+    ) {
+        guard let player, skipInterval.seconds.isFinite else { completionHandler(); return }
+        let seconds = min(max(player.state.position + skipInterval.seconds, 0), player.state.duration)
+        guard seconds.isFinite else { completionHandler(); return }
+        player.seek(to: Int64(seconds * 1000), completion: completionHandler)
     }
 }
 
