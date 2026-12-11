@@ -10,6 +10,7 @@
 package me.him188.ani.app.platform
 
 import platform.AVFoundation.AVPlayer
+import platform.Foundation.NSData
 import platform.UIKit.UINavigationController
 import platform.UIKit.UIView
 import platform.UIKit.UIViewController
@@ -39,6 +40,7 @@ interface ISwiftMpvPlayer : MpvPlayback {
     fun setPictureInPictureAutomatic(enabled: Boolean)
     fun enterPictureInPicture()
     fun exitPictureInPicture()
+    fun setPictureInPictureSubtitle(contents: NSData?, fileExtension: String)
     /** 提供所选文本轨道的对白。应用接管排版时隐藏 mpv 的文字层。 */
     fun readSubtitleText(capture: Boolean): String
 }

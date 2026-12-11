@@ -110,6 +110,9 @@ final class MpvPlayerBridge: NSObject, ISwiftMpvPlayer {
     func setPictureInPictureAutomatic(enabled: Bool) { player.setPictureInPictureAutomatic(enabled) }
     func enterPictureInPicture() { player.enterPictureInPicture() }
     func exitPictureInPicture() { player.exitPictureInPicture() }
+    func setPictureInPictureSubtitle(contents: Data?, fileExtension: String) {
+        player.setPictureInPictureSubtitle(contents, fileExtension: fileExtension)
+    }
     func selectSubtitleForSampling(id: Int32) -> Bool { player.selectSubtitleForSampling(id) }
     func readSubtitleSample(id: Int32) -> String { player.readSubtitleSample(id) }
 

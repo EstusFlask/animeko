@@ -24,15 +24,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitView
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.useContents
+import kotlinx.cinterop.usePinned
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import me.him188.ani.app.data.models.preference.SubtitleTextConversion
 import me.him188.ani.app.platform.ISwiftMpvPlayer
 import me.him188.ani.app.platform.SwiftBridge
 import me.him188.ani.app.videoplayer.player.AniAVKitMediampPlayer
 import me.him188.ani.app.videoplayer.player.AniIosMediampPlayer
 import me.him188.ani.app.videoplayer.player.AniMpvMediampPlayer
+import me.him188.ani.app.videoplayer.subtitle.LocalSelectedExternalSubtitle
 import me.him188.ani.app.videoplayer.subtitle.LocalSubtitleAppearance
 import me.him188.ani.app.videoplayer.subtitle.LocalSubtitleDelayMillis
 import me.him188.ani.app.videoplayer.subtitle.LocalSubtitleSafeArea
@@ -43,6 +50,8 @@ import org.openani.mediamp.MediampPlayer
 import org.openani.mediamp.features.AspectRatioMode
 import org.openani.mediamp.features.VideoAspectRatio
 import org.openani.mediamp.features.subtitleTracks
+import platform.Foundation.NSData
+import platform.Foundation.create
 import platform.UIKit.NSLayoutConstraint
 
 /**
@@ -64,6 +73,22 @@ actual fun VideoPlayer(
     }
     if (player is AniMpvMediampPlayer) {
         val native = player.impl as ISwiftMpvPlayer
+        val media by player.mediaData.collectAsState()
+        val importedSubtitle = LocalSelectedExternalSubtitle.current?.takeIf { it.media === media }
+        val supportsPictureInPicture by remember(player) {
+            player.nativeSnapshot.map { it?.supportsPictureInPicture == true }.distinctUntilChanged()
+        }.collectAsState(false)
+        LaunchedEffect(native, importedSubtitle, supportsPictureInPicture) {
+            if (!supportsPictureInPicture) return@LaunchedEffect
+            val contents = importedSubtitle?.let { subtitle ->
+                withContext(Dispatchers.Default) {
+                    subtitle.bytes.usePinned { bytes ->
+                        NSData.create(bytes = bytes.addressOf(0), length = subtitle.bytes.size.toULong())
+                    }
+                }
+            }
+            native.setPictureInPictureSubtitle(contents, importedSubtitle?.name?.substringAfterLast('.', "").orEmpty())
+        }
         val subtitleDelay = LocalSubtitleDelayMillis.current
         val selectedSubtitle by player.subtitleTracks!!.selected.collectAsState()
         val capture = LocalSubtitleAppearance.current.requiresTextOverlay ||

@@ -16,6 +16,7 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
+import io.ktor.http.Url
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.flow.flowOf
@@ -58,8 +59,12 @@ class ApiVideoMediaResolverTest {
             assertEquals(HttpMethod.Get, request.method)
             assertEquals("/Items/123/PlaybackInfo", request.url.encodedPath)
             respond(
-                """{"MediaSources":[{"DirectStreamUrl":"/Videos/123/original.mkv?static=true",
-                    "SupportsTranscoding":true,"TranscodingUrl":"/Videos/123/master.m3u8"}]}""",
+                """{"MediaSources":[{"Id":"version-2","DirectStreamUrl":"/Videos/123/original.mkv?static=true",
+                    "SupportsTranscoding":true,"TranscodingUrl":"/Videos/123/master.m3u8",
+                    "MediaStreams":[{"Type":"Video","Index":0},
+                    {"Type":"Subtitle","Index":3,"Codec":"subrip","IsExternal":true,"IsTextSubtitleStream":true,
+                    "Title":"简体中文","Language":"zh-Hans"},
+                    {"Type":"Subtitle","Index":4,"Codec":"ass","IsExternal":false,"IsTextSubtitleStream":true}]}]}""",
                 headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
             )
         }) {
@@ -76,7 +81,13 @@ class ApiVideoMediaResolverTest {
             )
             val provider = resolverOf(source, preferNativeOriginalFiles = true).resolve(media, episode) as HttpStreamingMediaDataProvider
             assertTrue(provider.uri.startsWith("https://emby.test/Videos/123/original.mkv?static=true"))
-            assertTrue(IOS_ORIGINAL_FILE_PLAYBACK_OPTION in provider.open(backgroundScope).options)
+            val data = provider.open(backgroundScope)
+            assertTrue(IOS_ORIGINAL_FILE_PLAYBACK_OPTION in data.options)
+            val subtitle = data.extraFiles.subtitles.single()
+            val subtitleUrl = Url(subtitle.uri)
+            assertEquals("/Videos/123/version-2/Subtitles/3/0/Stream.srt", subtitleUrl.encodedPath)
+            assertEquals("key", subtitleUrl.parameters["api_key"])
+            assertEquals("zh-Hans", subtitle.language)
             assertEquals(null, provider.onClose)
         }
     }

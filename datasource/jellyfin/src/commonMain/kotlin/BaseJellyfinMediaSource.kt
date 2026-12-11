@@ -18,6 +18,8 @@ import io.ktor.client.request.request
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.URLBuilder
+import io.ktor.http.appendPathSegments
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.serialization.Serializable
@@ -485,7 +487,7 @@ abstract class BaseJellyfinMediaSource(
                     subtitleKind = SubtitleKind.EXTERNAL_PROVIDED,
                 ),
                 extraFiles = MediaExtraFiles(
-                    subtitles = getSubtitles(Id, MediaStreams),
+                    subtitles = getSubtitles(Id, Id, MediaStreams, accessToken),
                 ),
                 episodeRange = episodeRange,
                 location = MediaSourceLocation.Lan,
@@ -501,25 +503,36 @@ abstract class BaseJellyfinMediaSource(
 
     protected abstract fun getDownloadUri(itemId: String, accessToken: String): String
 
-    private fun getSubtitles(itemId: String, mediaStreams: List<MediaStream>): List<Subtitle> {
-        return mediaStreams
-            .filter { it.Type == "Subtitle" && it.IsTextSubtitleStream && it.IsExternal && it.Codec != null }
+    internal fun getSubtitles(
+        itemId: String,
+        mediaSourceId: String,
+        mediaStreams: List<MediaStream>,
+        accessToken: String,
+    ): List<Subtitle> =
+        mediaStreams
+            .filter { it.Type == "Subtitle" && it.IsTextSubtitleStream && it.IsExternal && it.Index >= 0 }
             .map { stream ->
+                val format = when (val codec = stream.Codec.orEmpty().lowercase()) {
+                    "ass", "ssa" -> codec
+                    "webvtt", "vtt" -> "vtt"
+                    else -> "srt"
+                }
                 Subtitle(
-                    uri = getSubtitleUri(itemId, stream.Index, stream.Codec!!),
+                    uri = URLBuilder(baseUrl).apply {
+                        appendPathSegments(
+                            "Videos", itemId, mediaSourceId, "Subtitles", stream.Index.toString(), "0", "Stream.$format",
+                            encodeSlash = true,
+                        )
+                        parameters.append("api_key", accessToken)
+                    }.buildString(),
                     language = stream.Language,
-                    mimeType = when (stream.Codec.lowercase()) {
+                    mimeType = when (format) {
                         "ass" -> "text/x-ass"
                         else -> "application/octet-stream"
                     },
                     label = stream.Title,
                 )
             }
-    }
-
-    private fun getSubtitleUri(itemId: String, index: Int, codec: String): String {
-        return "$baseUrl/Videos/$itemId/$itemId/Subtitles/$index/0/Stream.$codec"
-    }
 
     private data class ParsedSubjectName(
         val baseName: String,
@@ -902,14 +915,14 @@ private class SearchResponse(
 
 @Serializable
 @Suppress("PropertyName")
-private data class MediaStream(
+internal data class MediaStream(
     val Title: String? = null,
     val Language: String? = null,
     val Type: String,
     val Codec: String? = null,
-    val Index: Int,
-    val IsExternal: Boolean,
-    val IsTextSubtitleStream: Boolean,
+    val Index: Int = -1,
+    val IsExternal: Boolean = false,
+    val IsTextSubtitleStream: Boolean = false,
 )
 
 @Serializable
