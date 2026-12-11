@@ -22,6 +22,11 @@ on:
         required: false
         default: true
         type: boolean
+      mpv_probe_run:
+        description: Successful iOS sample-buffer probe run supplying Libmpv
+        required: false
+        default: ''
+        type: string
 
 permissions: {}
 
@@ -41,6 +46,7 @@ jobs:
       group: ${{ github.event_name == 'push' && github.ref_type == 'branch' && 'ios-livecontainer-build' || format('ios-livecontainer-build-{0}-{1}', github.run_id, matrix.runner) }}
       cancel-in-progress: ${{ github.event_name == 'push' && github.ref_type == 'branch' }}
     permissions:
+      actions: read
       contents: read
     outputs:
       source_commit: ${{ steps.source.outputs.commit }}
@@ -182,6 +188,46 @@ jobs:
         run: |
           python3 .github/scripts/prepare_onnxruntime_ios.py \
             --output "$RUNNER_TEMP/onnxruntime-ios" --github-env "$GITHUB_ENV"
+
+      - name: Prepare the verified sample-buffer mpv build
+        if: ${{ inputs.mpv_probe_run != '' }}
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MPV_PROBE_RUN: ${{ inputs.mpv_probe_run }}
+        run: |
+          set -euo pipefail
+          [[ "$MPV_PROBE_RUN" =~ ^[1-9][0-9]*$ ]]
+          probe_match=$(gh run view "$MPV_PROBE_RUN" --repo "$GITHUB_REPOSITORY" \
+            --json status,conclusion,headBranch,workflowName \
+            --jq '.status == "completed" and .conclusion == "success" and .headBranch == "codex/ipad-mpv-pip-check" and .workflowName == "iOS mpv sample buffer PiP probe"')
+          test "$probe_match" = true
+          mpv_package=app/ios/Frameworks/MPVKit
+          git clone --depth 1 --branch 1.0.0 https://github.com/mpvkit/MPVKit.git "$mpv_package"
+          test "$(git -C "$mpv_package" rev-parse HEAD)" = 288527dffbc6d3e63cce147fc7b520c64a791603
+          gh run download "$MPV_PROBE_RUN" --repo "$GITHUB_REPOSITORY" \
+            --name mpv-041-sample-buffer-xcframework --dir "$RUNNER_TEMP/mpv-probe"
+          unzip -q "$RUNNER_TEMP/mpv-probe/Libmpv.xcframework.zip" -d "$mpv_package"
+          bash "$RUNNER_TEMP/verify-arm64.sh" "$mpv_package/Libmpv.xcframework/ios-arm64/Libmpv.framework/Libmpv"
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          package = Path("app/ios/Frameworks/MPVKit/Package.swift")
+          manifest, count = re.subn(r'(name: "Libmpv",)\s+url: "[^"]+",\s+checksum: "[^"]+"',
+              r'\1\n            path: "Libmpv.xcframework"', package.read_text())
+          assert count == 1
+          package.write_text(manifest)
+          project = Path("app/ios/Animeko.xcodeproj/project.pbxproj")
+          source, count = re.subn(
+              r'isa = XCRemoteSwiftPackageReference;\s+repositoryURL = "https://github\.com/mpvkit/MPVKit\.git";\s+requirement = \{[^}]+\};',
+              'isa = XCLocalSwiftPackageReference;\n\t\t\trelativePath = Frameworks/MPVKit;',
+              project.read_text(),
+          )
+          assert count == 1
+          project.write_text(source)
+          PY
+          printf 'Sample-buffer mpv: [probe %s](https://github.com/%s/actions/runs/%s)\n' \
+            "$MPV_PROBE_RUN" "$GITHUB_REPOSITORY" "$MPV_PROBE_RUN" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Prepare iOS framework and CocoaPods - upstream tasks
         timeout-minutes: 30
