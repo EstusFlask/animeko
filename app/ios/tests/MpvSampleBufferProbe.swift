@@ -55,6 +55,9 @@ private final class MpvSampleBufferProbe: UIViewController {
             self, selector: #selector(willResign), name: UIApplication.willResignActiveNotification, object: nil
         )
         NotificationCenter.default.addObserver(
+            self, selector: #selector(didEnterBackground), name: UIApplication.didEnterBackgroundNotification, object: nil
+        )
+        NotificationCenter.default.addObserver(
             self, selector: #selector(didActivate), name: UIApplication.didBecomeActiveNotification, object: nil
         )
         timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in self?.monitorPiP() }
@@ -110,6 +113,12 @@ private final class MpvSampleBufferProbe: UIViewController {
     @objc private func didActivate() {
         player.setApplicationActive(true)
         record("active")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.record("after-active") }
+    }
+
+    @objc private func didEnterBackground() {
+        player.applicationDidEnterBackground()
+        record("background")
     }
 
     private func monitorPiP() {
@@ -125,6 +134,7 @@ private final class MpvSampleBufferProbe: UIViewController {
     private func record(_ event: String) {
         let state = player.state
         let layer = player.view.subviews.compactMap { $0.layer as? AVSampleBufferDisplayLayer }.first
+        let timebase = layer?.controlTimebase
         let readyForDisplay: Bool
         if #available(iOS 17.4, *) {
             readyForDisplay = layer?.isReadyForDisplay == true
@@ -142,6 +152,8 @@ private final class MpvSampleBufferProbe: UIViewController {
             "displayError": (layer?.error as NSError?)?.code ?? 0,
             "requiresFlush": layer?.requiresFlushToResumeDecoding ?? false,
             "readyForDisplay": readyForDisplay,
+            "clockPosition": timebase.map { CMTimebaseGetTime($0).seconds } ?? -1,
+            "clockRate": timebase.map { CMTimebaseGetRate($0) } ?? -1,
         ])
         let path = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("sample-buffer-pip.json")

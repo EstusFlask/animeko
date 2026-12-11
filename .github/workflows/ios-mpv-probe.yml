@@ -54,6 +54,20 @@ jobs:
           assert source.count(declaration) == source.count(drivers) == 1
           module.write_text(source.replace(declaration, "extern const struct vo_driver video_out_avfoundation;\n" + declaration)
               .replace(drivers, "#if HAVE_VO_AVFOUNDATION\n    &video_out_avfoundation,\n#endif\n" + drivers))
+          driver = Path("dist/libmpv-v0.41.0/video/out/vo_avfoundation.m")
+          driver_source = driver.read_text()
+          additions = {
+              "    bool composite_osd;": "    bool composite_osd;\n    bool display_immediately;",
+              '    {"composite-osd", OPT_BOOL(composite_osd)},':
+                  '    {"composite-osd", OPT_BOOL(composite_osd)},\n    {"display-immediately", OPT_BOOL(display_immediately)},',
+              "        if (!timebase) {":
+                  "        // mpv schedules presentation, while AVKit reads the layer clock for transport controls.\n"
+                  "        if (!timebase || p->display_immediately) {",
+          }
+          for before, after in additions.items():
+              assert driver_source.count(before) == 1
+              driver_source = driver_source.replace(before, after)
+          driver.write_text(driver_source)
           entry = Path("Sources/BuildScripts/XCFrameworkBuild/main.swift")
           source = entry.read_text()
           original = "try BuildFFMPEG().buildALL()"
