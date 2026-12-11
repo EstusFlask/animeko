@@ -56,6 +56,9 @@ final class MpvPlayer {
     private var aspect: Int32 = 0
     private var hidesNativeSubtitles = false
     private var capturesNativeSubtitles = false
+    private var subtitleDelay = 0.0
+    private let pictureInPictureSubtitleTitle = UUID().uuidString
+    private var pictureInPictureSubtitle: (file: URL, id: Int32)?
     private var applicationActive = true
     private var needsPausedFrameAfterBackground = false
     private var automaticallyEntersPictureInPicture = false
@@ -214,6 +217,7 @@ final class MpvPlayer {
         pictureInPictureTransition?.cancel()
         pictureInPictureTransition = nil
         _ = readSubtitleText(capture: capturesNativeSubtitles)
+        updatePictureInPictureSubtitle()
         applyPauseState()
     }
 
@@ -225,6 +229,9 @@ final class MpvPlayer {
         sawSeekEvent = false
         hidesNativeSubtitles = false
         capturesNativeSubtitles = false
+        subtitleDelay = 0
+        let subtitleFile = pictureInPictureSubtitle?.file
+        pictureInPictureSubtitle = nil
         needsPausedFrameAfterBackground = false
         pictureInPictureTransition?.cancel()
         pictureInPictureTransition = nil
@@ -242,6 +249,7 @@ final class MpvPlayer {
             // Keep the layer alive until the native video output releases it.
             DispatchQueue.global(qos: .utility).async {
                 withExtendedLifetime((oldSurface, oldSampleBufferOutput)) { mpv_terminate_destroy(handle) }
+                if let subtitleFile { try? FileManager.default.removeItem(at: subtitleFile) }
             }
         }
     }
@@ -280,7 +288,11 @@ final class MpvPlayer {
 
     func selectAudio(_ id: Int32) { set("aid", id >= 0 ? String(id) : "no") }
     func selectSubtitle(_ id: Int32) { set("sid", id >= 0 ? String(id) : "no") }
-    func setSubtitleDelay(_ seconds: Double) { set("sub-delay", String(seconds)) }
+    func setSubtitleDelay(_ seconds: Double) {
+        subtitleDelay = seconds
+        set("sub-delay", String(seconds))
+        if pictureInPictureSubtitle != nil { set("secondary-sub-delay", String(seconds)) }
+    }
 
     func primarySubtitleId() -> Int32 {
         guard let client else { return -1 }
@@ -291,6 +303,7 @@ final class MpvPlayer {
 
     func selectSubtitleForSampling(_ id: Int32) -> Bool {
         guard let client else { return false }
+        if pictureInPictureSubtitle != nil && sampleBufferOutput?.isPresenting == true { return false }
         if id == primarySubtitleId(), id >= 0 { return true }
         guard mpv_set_property_string(client, "secondary-sub-visibility", "no") >= 0 else { return false }
         return mpv_set_property_string(client, "secondary-sid", id >= 0 ? String(id) : "no") >= 0
@@ -317,6 +330,49 @@ final class MpvPlayer {
     func addSubtitle(_ uri: String) -> Bool {
         let path = URL(string: uri).flatMap { $0.isFileURL ? $0.path : nil } ?? uri
         return command(["sub-add", path, "select"])
+    }
+
+    func setPictureInPictureSubtitle(_ contents: Data?, fileExtension: String) {
+        guard let client, sampleBufferOutput != nil else { return }
+        if let previous = pictureInPictureSubtitle {
+            set("secondary-sub-visibility", "no")
+            _ = command(["sub-remove", String(previous.id)])
+            try? FileManager.default.removeItem(at: previous.file)
+            pictureInPictureSubtitle = nil
+        }
+        guard let contents, !contents.isEmpty else { return }
+        let ext = fileExtension.lowercased()
+        let format = ["ass", "ssa", "srt", "vtt"].contains(ext) ? ext : "srt"
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString).appendingPathExtension(format)
+        do {
+            try contents.write(to: file, options: .atomic)
+        } catch {
+            return
+        }
+        var trackList = mpv_node()
+        guard command(["sub-add", file.path, "auto", pictureInPictureSubtitleTitle]),
+              mpv_get_property(client, "track-list", MPV_FORMAT_NODE, &trackList) >= 0 else {
+            try? FileManager.default.removeItem(at: file)
+            return
+        }
+        defer { mpv_free_node_contents(&trackList) }
+        guard let added = tracks(from: trackList).first(where: { $0.type == "sub" && $0.name == pictureInPictureSubtitleTitle }) else {
+            try? FileManager.default.removeItem(at: file)
+            return
+        }
+        pictureInPictureSubtitle = (file, added.id)
+        set("secondary-sub-pos", "100")
+        set("secondary-sub-delay", String(subtitleDelay))
+        updatePictureInPictureSubtitle()
+    }
+
+    private func updatePictureInPictureSubtitle() {
+        guard let subtitle = pictureInPictureSubtitle else { return }
+        let presenting = sampleBufferOutput?.isPresenting == true
+        // The inline UI owns layout for imported text. The video layer supplies it to AVKit during PiP.
+        set("secondary-sid", presenting ? String(subtitle.id) : "no")
+        set("secondary-sub-visibility", presenting ? "yes" : "no")
     }
 
     private func set(_ property: String, _ value: String) {
@@ -457,7 +513,9 @@ final class MpvPlayer {
         case "height": state.height = Int32(clamping: data.load(as: Int64.self))
         case "cache-speed": state.cacheSpeed = data.load(as: Int64.self)
         case "frame-drop-count": state.droppedFrames = data.load(as: Int64.self)
-        case "track-list": state.tracks = tracks(from: data.load(as: mpv_node.self))
+        case "track-list":
+            state.tracks = tracks(from: data.load(as: mpv_node.self))
+                .filter { $0.type != "sub" || $0.name != pictureInPictureSubtitleTitle }
         default: break
         }
     }

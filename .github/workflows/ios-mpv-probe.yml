@@ -13,7 +13,7 @@ on:
         type: boolean
         default: false
       reuse_framework:
-        description: Reuse the released test build of mpv 0.41.0
+        description: Reuse the tested on-demand PiP build of mpv 0.41.0
         type: boolean
         default: false
 
@@ -110,8 +110,8 @@ jobs:
           git clone --depth 1 --branch 1.0.0 https://github.com/mpvkit/MPVKit.git "$RUNNER_TEMP/MPVKit"
           cd "$RUNNER_TEMP/MPVKit"
           test "$(git rev-parse HEAD)" = 288527dffbc6d3e63cce147fc7b520c64a791603
-          gh run download 48710030911 --repo "$GITHUB_REPOSITORY" --name mpv-041-sample-buffer-xcframework
-          printf '%s  %s\n' b5124bb09a7386e4a709a6c34814cfc819f13e4f85402971dd49eca032f9f8c9 Libmpv.xcframework.zip | shasum -a 256 -c
+          gh run download 48801753817 --repo "$GITHUB_REPOSITORY" --name mpv-041-sample-buffer-xcframework
+          printf '%s  %s\n' 3bf9f47356e7570ed5d6bbf40e30de13e0dacb9c37b63824d53fc878b7716117 Libmpv.xcframework.zip | shasum -a 256 -c
           unzip -q Libmpv.xcframework.zip
           python3 - <<'PY'
           import re
@@ -153,7 +153,7 @@ jobs:
             -f lavfi -i 'sine=frequency=720:sample_rate=48000:duration=90' -i probe.srt \
             -map 0:v -map 1:a -map 2:a -map 3:s -c:v libx264 -preset fast -g 30 \
             -c:a:0 eac3 -c:a:1 aac -c:s ass probe.mkv
-          printf '1\n00:00:00,000 --> 00:01:29,000\nExternal SRT caption\n' > probe.srt
+          printf '1\n00:00:00,000 --> 00:00:12,000\nExternal SRT opening\n\n2\n00:00:12,000 --> 00:01:29,000\nExternal SRT after seek\n' > probe.srt
           xcodegen generate --spec sample-buffer-probe.yml
       - name: Compile the physical iPad probe
         working-directory: ${{ runner.temp }}/mpv-probe

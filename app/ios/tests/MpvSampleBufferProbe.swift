@@ -38,7 +38,9 @@ private final class MpvSampleBufferProbe: UIViewController {
         status.text = "Ready"
         let bar = UIStackView(arrangedSubviews: [
             button("Play MKV", #selector(open)),
-            button("External SRT", #selector(useExternalSubtitle)),
+            button("Source SRT", #selector(useSourceSubtitle)),
+            button("Imported SRT", #selector(useImportedSubtitle)),
+            button("Hide Subs", #selector(hideSubtitles)),
             button("1× / 2.5×", #selector(changeSpeed)),
             button("Start PiP", #selector(startPiP)),
             button("Pause / Play", #selector(togglePause)),
@@ -87,9 +89,26 @@ private final class MpvSampleBufferProbe: UIViewController {
         }
     }
 
-    @objc private func useExternalSubtitle() {
+    @objc private func useSourceSubtitle() {
         guard let url = Bundle.main.url(forResource: "probe", withExtension: "srt") else { return }
-        record(player.addSubtitle(url.absoluteString) ? "external" : "external-error")
+        player.setPictureInPictureSubtitle(nil, fileExtension: "")
+        record(player.addSubtitle(url.absoluteString) ? "source-subtitle" : "source-subtitle-error")
+        _ = player.readSubtitleText(capture: true)
+    }
+
+    @objc private func useImportedSubtitle() {
+        guard let url = Bundle.main.url(forResource: "probe", withExtension: "srt"),
+              let contents = try? Data(contentsOf: url) else { return }
+        player.selectSubtitle(-1)
+        player.setSubtitleDelay(0)
+        player.setPictureInPictureSubtitle(contents, fileExtension: "srt")
+        record("imported-subtitle")
+    }
+
+    @objc private func hideSubtitles() {
+        player.selectSubtitle(-1)
+        player.setPictureInPictureSubtitle(nil, fileExtension: "")
+        record("subtitles-off")
     }
 
     @objc private func changeSpeed() {
@@ -148,6 +167,8 @@ private final class MpvSampleBufferProbe: UIViewController {
             "pictureInPictureSupported": player.supportsPictureInPicture,
             "pictureInPicturePossible": player.isPictureInPicturePossible, "pictureInPictureActive": player.isInPictureInPicture,
             "primarySubtitle": player.primarySubtitleId(),
+            "secondaryText": player.readSubtitleSample(-2),
+            "subtitleCount": state.tracks.filter { $0.type == "sub" }.count,
             "displayStatus": layer?.status.rawValue ?? -1,
             "displayError": (layer?.error as NSError?)?.code ?? 0,
             "requiresFlush": layer?.requiresFlushToResumeDecoding ?? false,
