@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.him188.ani.app.platform.IOS_ORIGINAL_FILE_PLAYBACK_OPTION
+import me.him188.ani.app.videoplayer.subtitle.SubtitleSampleSource
 import org.openani.mediamp.ExperimentalMediampApi
 import org.openani.mediamp.InternalForInheritanceMediampApi
 import org.openani.mediamp.InternalMediampApi
@@ -60,7 +61,7 @@ class AniIosMediampPlayer(
     val avkit: MediampPlayer,
     private val createMpv: () -> MediampPlayer,
     parentCoroutineContext: CoroutineContext,
-) : MediampPlayer by avkit {
+) : MediampPlayer by avkit, SubtitleSampleSource {
     val currentPlayer = MutableStateFlow(avkit)
     private val scope = CoroutineScope(parentCoroutineContext + SupervisorJob(parentCoroutineContext[Job]) + avkit.mainDispatcher)
     private var mpv: MediampPlayer? = null
@@ -154,6 +155,9 @@ class AniIosMediampPlayer(
             next.setMediaData(data, playWhenReady, startPositionMillis)
         }
     }
+
+    override suspend fun sampleSubtitle(track: SubtitleTrack): List<String> =
+        (currentPlayer.value as? SubtitleSampleSource)?.sampleSubtitle(track).orEmpty()
 
     override fun play() = currentPlayer.value.play()
     override fun pause() = currentPlayer.value.pause()

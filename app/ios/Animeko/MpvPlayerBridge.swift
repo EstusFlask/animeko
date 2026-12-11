@@ -70,10 +70,13 @@ final class MpvPlayerBridge: NSObject, ISwiftMpvPlayer {
             videoHeight: state.height,
             cacheSpeed: state.cacheSpeed,
             droppedVideoFrames: state.droppedFrames,
-            audioTracks: audio.map { MpvTrack(id: $0.id, name: $0.name) },
-            subtitleTracks: subtitles.map { MpvTrack(id: $0.id, name: $0.name) },
+            audioTracks: audio.map { MpvTrack(id: $0.id, name: $0.name, language: $0.language) },
+            subtitleTracks: subtitles.map { MpvTrack(id: $0.id, name: $0.name, language: $0.language) },
             selectedAudioTrack: audio.first(where: \.selected)?.id ?? -1,
-            selectedSubtitleTrack: subtitles.first(where: \.selected)?.id ?? -1
+            selectedSubtitleTrack: player.primarySubtitleId(),
+            supportsPictureInPicture: player.supportsPictureInPicture,
+            isPictureInPicturePossible: player.isPictureInPicturePossible,
+            isInPictureInPicture: player.isInPictureInPicture
         )
     }
 
@@ -99,6 +102,11 @@ final class MpvPlayerBridge: NSObject, ISwiftMpvPlayer {
     func setSubtitleDelay(delayMillis: Int64) { player.setSubtitleDelay(Double(delayMillis) / 1000) }
     func readSubtitleText(capture: Bool) -> String { player.readSubtitleText(capture: capture) }
     func addSubtitle(uri: String) -> Bool { player.addSubtitle(uri) }
+    func setPictureInPictureAutomatic(enabled: Bool) { player.setPictureInPictureAutomatic(enabled) }
+    func enterPictureInPicture() { player.enterPictureInPicture() }
+    func exitPictureInPicture() { player.exitPictureInPicture() }
+    func selectSubtitleForSampling(id: Int32) -> Bool { player.selectSubtitleForSampling(id) }
+    func readSubtitleSample(id: Int32) -> String { player.readSubtitleSample(id) }
 
     private func milliseconds(_ seconds: Double) -> Int64 {
         guard seconds.isFinite, seconds > 0, seconds < Double(Int64.max) / 1000 else { return 0 }

@@ -36,6 +36,9 @@ interface ISwiftBridge {
 
 interface ISwiftMpvPlayer : MpvPlayback {
     val view: UIView
+    fun setPictureInPictureAutomatic(enabled: Boolean)
+    fun enterPictureInPicture()
+    fun exitPictureInPicture()
     /** 提供所选文本轨道的对白。应用接管排版时隐藏 mpv 的文字层。 */
     fun readSubtitleText(capture: Boolean): String
 }

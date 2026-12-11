@@ -31,6 +31,52 @@ import org.openani.mediamp.test.TestMediampPlayer
 
 class ExternalSubtitleControllerTest {
     @Test
+    fun `samples unnamed tracks and honors manual subtitle off`() = runTest {
+        val traditional = SubtitleTrack("1", "1", null, emptyList())
+        val simplified = SubtitleTrack("2", "2", "und", emptyList())
+        val group = object : TrackGroup<SubtitleTrack> {
+            override val candidates = MutableStateFlow(listOf(traditional, simplified))
+            override val selected = MutableStateFlow<SubtitleTrack?>(traditional)
+            override fun select(track: SubtitleTrack?): Boolean {
+                selected.value = track
+                return true
+            }
+        }
+        val delegate = TestMediampPlayer(backgroundScope.coroutineContext)
+        val samples = mutableListOf<SubtitleTrack>()
+        val player = object : MediampPlayer by delegate, SubtitleSampleSource {
+            override val features = buildPlayerFeatures {
+                add(MediaMetadata, object : MediaMetadata {
+                    override val subtitleTracks = group
+                    override val audioTracks = null
+                    override val chapters = null
+                })
+            }
+
+            override suspend fun sampleSubtitle(track: SubtitleTrack): List<String> {
+                samples += track
+                return listOf(if (track == traditional) "請問這個地方還有什麼問題" else "请问这个地方还有什么问题")
+            }
+        }
+        val preferences = MutableStateFlow(listOf("CHS", "CHT"))
+        val controller = ExternalSubtitleController(
+            player, backgroundScope,
+            preferredLanguages = preferences,
+            detectScript = { if (it.single().startsWith("請")) "CHT" else "CHS" },
+        )
+        player.setMediaData(UriMediaData("https://test/video.mkv"))
+        runCurrent()
+        assertEquals(listOf(traditional, simplified), samples)
+        assertEquals(simplified, controller.tracks.selected.value)
+        assertTrue(controller.tracks.select(null))
+        preferences.value = listOf("CHT", "CHS")
+        runCurrent()
+        assertNull(controller.tracks.selected.value)
+        assertEquals(2, samples.size)
+        player.close()
+    }
+
+    @Test
     fun `import during restore keeps both subtitle files and the latest selection`() = runTest {
         val bytes = caption.encodeToByteArray()
         val stored = CompletableDeferred<RememberedSubtitles>()

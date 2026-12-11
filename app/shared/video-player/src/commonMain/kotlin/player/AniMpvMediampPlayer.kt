@@ -26,6 +26,7 @@ import kotlinx.coroutines.withTimeout
 import me.him188.ani.app.platform.MpvPlayback
 import me.him188.ani.app.platform.MpvPlaybackSnapshot
 import me.him188.ani.app.platform.MpvTrack
+import me.him188.ani.app.videoplayer.subtitle.SubtitleSampleSource
 import org.openani.mediamp.AbstractMediampPlayer
 import org.openani.mediamp.ExperimentalMediampApi
 import org.openani.mediamp.InternalForInheritanceMediampApi
@@ -56,7 +57,7 @@ import org.openani.mediamp.source.UriMediaData
 class AniMpvMediampPlayer(
     override val impl: MpvPlayback,
     parentCoroutineContext: CoroutineContext,
-) : AbstractMediampPlayer(parentCoroutineContext) {
+) : AbstractMediampPlayer(parentCoroutineContext), SubtitleSampleSource {
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob(parentCoroutineContext[Job]))
     private var session: PlaybackSessionHandle? = null
     private var polling: Job? = null
@@ -70,12 +71,30 @@ class AniMpvMediampPlayer(
         impl::selectAudioTrack,
     )
     private val subtitles = MpvTracks(
-        { track -> SubtitleTrack(track.id.toString(), track.id.toString(), null, listOf(TrackLabel(null, track.name))) },
+        { track -> SubtitleTrack(track.id.toString(), track.id.toString(), track.language, listOf(TrackLabel(null, track.name))) },
         { it.id.toInt() },
         impl::selectSubtitleTrack,
     )
     val nativeSnapshot = MutableStateFlow<MpvPlaybackSnapshot?>(null)
     private val playbackSpeed = machinePlaybackSpeed()
+
+    override suspend fun sampleSubtitle(track: SubtitleTrack): List<String> {
+        val owner = session ?: return emptyList()
+        val id = track.id.toIntOrNull() ?: return emptyList()
+        if (track !in subtitles.candidates.value || !impl.selectSubtitleForSampling(id)) return emptyList()
+        val lines = linkedSetOf<String>()
+        try {
+            repeat(16) {
+                if (session !== owner || !owner.isValid) return emptyList()
+                impl.readSubtitleSample(id).takeIf { it.isNotBlank() }?.let(lines::add)
+                if (lines.size == 4) return lines.toList()
+                delay(375)
+            }
+            return lines.toList()
+        } finally {
+            if (session === owner && owner.isValid) impl.selectSubtitleForSampling(-1)
+        }
+    }
 
     override val features = buildPlayerFeatures {
         add(PlaybackSpeed, object : PlaybackSpeed by playbackSpeed {

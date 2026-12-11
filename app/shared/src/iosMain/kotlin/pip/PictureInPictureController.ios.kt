@@ -22,12 +22,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import me.him188.ani.app.platform.ISwiftMpvPlayer
 import me.him188.ani.app.platform.SwiftBridge
 import me.him188.ani.app.videoplayer.player.AniAVKitMediampPlayer
 import me.him188.ani.app.videoplayer.player.AniIosMediampPlayer
+import me.him188.ani.app.videoplayer.player.AniMpvMediampPlayer
 import me.him188.ani.app.videoplayer.ui.IosVideoLayerRegistry
 import org.openani.mediamp.MediampPlayer
 import platform.AVFoundation.AVPlayerLayer
@@ -54,6 +60,17 @@ actual fun rememberPictureInPictureController(player: MediampPlayer): PictureInP
         val active by player.currentPlayer.collectAsState()
         return rememberPictureInPictureController(active)
     }
+    if (player is AniMpvMediampPlayer) {
+        val supportsPictureInPicture by remember(player) {
+            player.nativeSnapshot.map { it?.supportsPictureInPicture == true }.distinctUntilChanged()
+        }.collectAsState(false)
+        if (!supportsPictureInPicture) return NoOpPictureInPictureController
+        val controller = remember(player) { MpvPictureInPictureController(player, player.impl as ISwiftMpvPlayer) }
+        DisposableEffect(controller) {
+            onDispose(controller::dispose)
+        }
+        return controller
+    }
     // AVKit 在不支持 PiP 的设备上初始化控制器会返回 nil.
     if (!remember { AVPictureInPictureController.isPictureInPictureSupported() }) {
         return NoOpPictureInPictureController
@@ -75,6 +92,31 @@ actual fun rememberPictureInPictureController(player: MediampPlayer): PictureInP
         onDispose { (controller as? IosPictureInPictureController)?.dispose() }
     }
     return controller
+}
+
+private class MpvPictureInPictureController(
+    player: AniMpvMediampPlayer,
+    private val native: ISwiftMpvPlayer,
+) : PictureInPictureController {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    override val isSupported = true
+    override val isInPictureInPicture = player.nativeSnapshot.map { it?.isInPictureInPicture == true }
+        .stateIn(scope, SharingStarted.Eagerly, false)
+    override val isPictureInPicturePossible = player.nativeSnapshot.map { it?.isPictureInPicturePossible == true }
+        .stateIn(scope, SharingStarted.Eagerly, false)
+
+    override fun updatePolicy(autoEnterEnabled: Boolean, aspectWidth: Int?, aspectHeight: Int?) {
+        native.setPictureInPictureAutomatic(autoEnterEnabled)
+    }
+
+    override fun enterPictureInPicture() = native.enterPictureInPicture()
+    override fun exitPictureInPicture() = native.exitPictureInPicture()
+
+    fun dispose() {
+        native.setPictureInPictureAutomatic(false)
+        native.exitPictureInPicture()
+        scope.cancel()
+    }
 }
 
 /**

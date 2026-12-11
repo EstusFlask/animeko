@@ -21,5 +21,5 @@ class SubtitlePresentation(
 
 @Stable
 val SubtitleTrack.subtitleLanguage: String
-    get() = language ?: labels.firstOrNull()?.value ?: internalId
+    get() = labels.firstOrNull()?.value?.takeIf { it.isNotBlank() } ?: language ?: internalId
 

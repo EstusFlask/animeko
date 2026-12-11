@@ -113,6 +113,7 @@ import me.him188.ani.app.domain.foundation.ScopedHttpClientUserAgent
 import me.him188.ani.app.domain.foundation.get
 import me.him188.ani.app.domain.media.DroppedFileMedia
 import me.him188.ani.app.domain.media.cache.EpisodeCacheStatus
+import me.him188.ani.app.domain.media.detectChineseSubtitleScript
 import me.him188.ani.app.domain.media.download.MediaDownloadManager
 import me.him188.ani.app.domain.media.fetch.MediaSourceManager
 import me.him188.ani.app.domain.media.fetch.MediaSourceResultsFilterer
@@ -472,6 +473,8 @@ open class EpisodeViewModel(
                 ExternalSubtitleBinding(it.data, Json.encodeToString(listOf(it.episodeId.toString(), it.sourceId, it.mediaId)))
             }
         },
+        preferredLanguages = settingsRepository.defaultMediaPreference.flow.map { it.fallbackSubtitleLanguageIds.orEmpty() },
+        detectScript = ::detectChineseSubtitleScript,
     )
     val openSubtitlesSettings = settingsRepository.openSubtitlesSettings.flow
 

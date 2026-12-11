@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.openani.mediamp.InternalForInheritanceMediampApi
 import org.openani.mediamp.InternalMediampApi
+import org.openani.mediamp.MediaStatus
 import org.openani.mediamp.MediampPlayer
 import org.openani.mediamp.features.subtitleTracks
 import org.openani.mediamp.metadata.SubtitleTrack
@@ -50,6 +51,8 @@ class ExternalSubtitleController(
     private val memory: ExternalSubtitleMemory? = null,
     binding: Flow<ExternalSubtitleBinding?> = flowOf(null),
     private val parseDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    preferredLanguages: Flow<List<String>> = flowOf(emptyList()),
+    private val detectScript: suspend (List<String>) -> String? = { null },
 ) {
     private val mainScope = CoroutineScope(scope.coroutineContext + player.mainDispatcher)
     private val nativeTracks = player.subtitleTracks
@@ -65,6 +68,7 @@ class ExternalSubtitleController(
     private var memoryKey: String? = null
     private var memoryMedia: MediaData? = null
     private var selectionChanged = false
+    private val manualSelectionMedia = MutableStateFlow<MediaData?>(null)
 
     private fun selectOffset(trackId: String?) {
         offsetTrackId?.let { trackOffsets[it] = offsetMillis.value.coerceIn(-600_000, 600_000) }
@@ -119,6 +123,7 @@ class ExternalSubtitleController(
                     memoryKey = null
                     memoryMedia = null
                     selectionChanged = false
+                    if (manualSelectionMedia.value !== current) manualSelectionMedia.value = null
                     imported.value = emptyList()
                     clearSelection()
                     trackOffsets.clear()
@@ -178,6 +183,40 @@ class ExternalSubtitleController(
                 }
             }
         }
+        val group = nativeTracks
+        if (group != null) {
+            val autoSelectMedia = combine(player.mediaData, player.state, manualSelectionMedia, selected) { media, state, manual, external ->
+                media?.takeIf { it !== manual && external == null && state.mediaStatus == MediaStatus.Ready }
+            }.distinctUntilChanged()
+            mainScope.launch {
+                combine(autoSelectMedia, nativeCandidates, preferredLanguages.distinctUntilChanged(), ::Triple)
+                    .collectLatest { (media, candidates, preferences) ->
+                        if (media == null || candidates.isEmpty() || preferences.isEmpty()) return@collectLatest
+                        val current = group.selected.value
+                        val detected = mutableMapOf<String, String>()
+                        val knownLanguages = candidates.mapNotNull { it.preferredLanguageId() }.toSet()
+                        val script = preferences.takeWhile { it !in knownLanguages }.firstOrNull { it == "CHS" || it == "CHT" }
+                        val sampler = player as? SubtitleSampleSource
+                        if (sampler != null && script != null) {
+                            val unknown = candidates.filter {
+                                val language = it.preferredLanguageId()
+                                language == null || language == UNSPECIFIED_CHINESE_SUBTITLE
+                            }.sortedBy { it != current }
+                            for (track in unknown.take(3)) {
+                                val sample = sampler.sampleSubtitle(track)
+                                val language = detectScript(sample) ?: continue
+                                detected[track.id] = language
+                                if (language == script) break
+                            }
+                        }
+                        if (player.mediaData.value !== media || manualSelectionMedia.value === media || selected.value != null) {
+                            return@collectLatest
+                        }
+                        val choice = choosePreferredSubtitle(candidates, preferences, group.selected.value, detected)
+                        if (choice != null && choice != group.selected.value) group.select(choice)
+                    }
+            }
+        }
     }
 
     /** 只允许发起读取时的媒体安装字幕，异步导入完成时视频可能已被切换。 */
@@ -214,11 +253,16 @@ class ExternalSubtitleController(
 
     fun setOffsetMillis(value: Long) {
         offsetMillis.value = value.coerceIn(-600_000, 600_000)
-        rememberSelection()
+        saveSelection()
     }
 
     private fun rememberSelection() {
+        manualSelectionMedia.value = player.mediaData.value
         selectionChanged = true
+        saveSelection()
+    }
+
+    private fun saveSelection() {
         val store = memory ?: return
         val key = memoryKey ?: return
         val current = player.mediaData.value ?: return
