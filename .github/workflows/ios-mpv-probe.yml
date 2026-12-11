@@ -6,7 +6,7 @@ on:
       runner:
         description: macOS image for the standalone probe
         type: choice
-        options: [macos-15, xcode-27]
+        options: [macos-15, macos-15-intel, xcode-27]
         default: macos-15
       prebuilt_probe:
         description: Use the standalone comparison package
