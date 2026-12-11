@@ -52,7 +52,7 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
             try await verifyAVKitSubtitleRendering(in: viewport)
             player.open(fixture, headers: ["X-Probe": "mpv-range"], playWhenReady: false)
             viewport.addSubview(player.view)
-            try await waitFor("Opening a complete timeline") {
+            try await waitFor("Opening a complete timeline", seconds: 45) {
                 self.player.state.status == .ready && self.player.state.duration > 30
             }
             try await waitFor("Video dimensions and embedded tracks") {

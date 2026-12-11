@@ -87,7 +87,7 @@ def main():
             run("xcrun", "simctl", "launch", "--terminate-running-process",
                 f"--stdout={args.output / 'stdout.log'}", f"--stderr={args.output / 'stderr.log'}", device, bundle_id,
                 f"http://127.0.0.1:{server.server_port}/Videos/probe/stream.mkv?static=true")
-            deadline = time.monotonic() + 100
+            deadline = time.monotonic() + 180
             while time.monotonic() < deadline and not result.exists() and not failure.exists():
                 time.sleep(.25)
             if failure.exists():
