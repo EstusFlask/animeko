@@ -3,6 +3,7 @@
  * Use of this source code is governed by the GNU AGPLv3 license.
  */
 
+import AVFoundation
 import UIKit
 
 @main
@@ -40,7 +41,7 @@ private final class MpvSampleBufferProbe: UIViewController {
             button("External SRT", #selector(useExternalSubtitle)),
             button("1× / 2.5×", #selector(changeSpeed)),
             button("Start PiP", #selector(startPiP)),
-            button("Toggle auto PiP", #selector(changeAutomatic)),
+            button("Pause / Play", #selector(togglePause)),
             status,
         ])
         bar.spacing = 10
@@ -95,10 +96,10 @@ private final class MpvSampleBufferProbe: UIViewController {
 
     @objc private func startPiP() { player.enterPictureInPicture() }
 
-    @objc private func changeAutomatic() {
-        automatic.toggle()
-        player.setPictureInPictureAutomatic(automatic)
-        record(automatic ? "auto-on" : "auto-off")
+    @objc private func togglePause() {
+        if player.playWhenReady { player.pause() } else { player.play() }
+        record(player.playWhenReady ? "play" : "pause")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.record("after-toggle") }
     }
 
     @objc private func willResign() {
@@ -123,6 +124,7 @@ private final class MpvSampleBufferProbe: UIViewController {
 
     private func record(_ event: String) {
         let state = player.state
+        let layer = player.view.subviews.compactMap { $0.layer as? AVSampleBufferDisplayLayer }.first
         status.text = event + (player.supportsPictureInPicture ? " · sample buffers" : " · Metal")
         samples.append([
             "event": event, "position": state.position, "rate": state.speed, "paused": state.paused,
@@ -130,6 +132,10 @@ private final class MpvSampleBufferProbe: UIViewController {
             "pictureInPictureSupported": player.supportsPictureInPicture,
             "pictureInPicturePossible": player.isPictureInPicturePossible, "pictureInPictureActive": player.isInPictureInPicture,
             "primarySubtitle": player.primarySubtitleId(),
+            "displayStatus": layer?.status.rawValue ?? -1,
+            "displayError": (layer?.error as NSError?)?.code ?? 0,
+            "requiresFlush": layer?.requiresFlushToResumeDecoding ?? false,
+            "readyForDisplay": layer?.isReadyForDisplay ?? false,
         ])
         let path = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("sample-buffer-pip.json")

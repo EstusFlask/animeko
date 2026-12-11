@@ -12,8 +12,13 @@ on:
         description: Use the standalone comparison package
         type: boolean
         default: false
+      reuse_framework:
+        description: Reuse the released test build of mpv 0.41.0
+        type: boolean
+        default: false
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -23,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build mpv 0.41.0 with sample buffer output
-        if: ${{ !inputs.prebuilt_probe }}
+        if: ${{ !inputs.prebuilt_probe && !inputs.reuse_framework }}
         run: |
           set -euo pipefail
           export HOMEBREW_NO_AUTO_UPDATE=1
@@ -77,11 +82,32 @@ jobs:
           package.write_text(source)
           PY
       - uses: actions/upload-artifact@v4
-        if: ${{ !inputs.prebuilt_probe }}
+        if: ${{ !inputs.prebuilt_probe && !inputs.reuse_framework }}
         with:
           name: mpv-041-sample-buffer-xcframework
           path: ${{ runner.temp }}/MPVKit/dist/release/Libmpv.xcframework.zip
           if-no-files-found: error
+      - name: Reuse the installed build's mpv framework
+        if: ${{ inputs.reuse_framework && !inputs.prebuilt_probe }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch 1.0.0 https://github.com/mpvkit/MPVKit.git "$RUNNER_TEMP/MPVKit"
+          cd "$RUNNER_TEMP/MPVKit"
+          test "$(git rev-parse HEAD)" = 288527dffbc6d3e63cce147fc7b520c64a791603
+          gh run download 48710030911 --repo "$GITHUB_REPOSITORY" --name mpv-041-sample-buffer-xcframework
+          printf '%s  %s\n' b5124bb09a7386e4a709a6c34814cfc819f13e4f85402971dd49eca032f9f8c9 Libmpv.xcframework.zip | shasum -a 256 -c
+          unzip -q Libmpv.xcframework.zip
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          package = Path("Package.swift")
+          source, count = re.subn(r'(name: "Libmpv",)\s+url: "[^"]+",\s+checksum: "[^"]+"',
+              r'\1\n            path: "Libmpv.xcframework"', package.read_text())
+          assert count == 1
+          package.write_text(source)
+          PY
       - name: Prepare iPad test app
         run: |
           set -euo pipefail
