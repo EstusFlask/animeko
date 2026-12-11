@@ -123,16 +123,14 @@ jobs:
           package.write_text(source)
           PY
       - name: Prepare iPad test app
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
-          if ! command -v ffmpeg >/dev/null; then
-            python3 -m pip install --target "$RUNNER_TEMP/ffmpeg-python" 'imageio-ffmpeg==0.6.0'
-            mkdir -p "$RUNNER_TEMP/ffmpeg-bin"
-            ffmpeg=$(PYTHONPATH="$RUNNER_TEMP/ffmpeg-python" python3 -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')
-            ln -s "$ffmpeg" "$RUNNER_TEMP/ffmpeg-bin/ffmpeg"
-            export PATH="$RUNNER_TEMP/ffmpeg-bin:$PATH"
-          fi
+          curl --fail --location --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.48.0/xcodegen.zip \
+            -o "$RUNNER_TEMP/xcodegen.zip"
+          printf '%s  %s\n' 620c9f0dc10849f94728ab5df52d225ebab8187439dd6fee1925e59e80dff892 "$RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
           mkdir -p "$RUNNER_TEMP/mpv-probe"
           cp app/ios/Animeko/MpvPlayer.swift app/ios/tests/{MpvSampleBufferProbe.swift,sample-buffer-probe.yml} "$RUNNER_TEMP/mpv-probe"
           cd "$RUNNER_TEMP/mpv-probe"
@@ -147,14 +145,26 @@ jobs:
           else
             ln -s "$RUNNER_TEMP/MPVKit" MPVKit
           fi
-          printf '1\n00:00:00,000 --> 00:01:29,000\nEmbedded ASS caption\n' > probe.srt
-          ffmpeg -v error -f lavfi -i 'testsrc2=size=1920x1080:rate=30:duration=90' \
-            -f lavfi -i 'sine=frequency=510:sample_rate=48000:duration=90' \
-            -f lavfi -i 'sine=frequency=720:sample_rate=48000:duration=90' -i probe.srt \
-            -map 0:v -map 1:a -map 2:a -map 3:s -c:v libx264 -preset fast -g 30 \
-            -c:a:0 eac3 -c:a:1 aac -c:s ass probe.mkv
+          if [[ "${{ inputs.reuse_framework }}" == "true" ]]; then
+            gh run download 48801753817 --repo "$GITHUB_REPOSITORY" --name mpv-sample-buffer-probe --dir "$RUNNER_TEMP/fixture"
+            unzip -p "$RUNNER_TEMP/fixture/MpvSampleBufferProbe.ipa" Payload/MpvSampleBufferProbe.app/probe.mkv > probe.mkv
+          else
+            if ! command -v ffmpeg >/dev/null; then
+              python3 -m pip install --target "$RUNNER_TEMP/ffmpeg-python" 'imageio-ffmpeg==0.6.0'
+              mkdir -p "$RUNNER_TEMP/ffmpeg-bin"
+              ffmpeg=$(PYTHONPATH="$RUNNER_TEMP/ffmpeg-python" python3 -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')
+              ln -s "$ffmpeg" "$RUNNER_TEMP/ffmpeg-bin/ffmpeg"
+              export PATH="$RUNNER_TEMP/ffmpeg-bin:$PATH"
+            fi
+            printf '1\n00:00:00,000 --> 00:01:29,000\nEmbedded ASS caption\n' > probe.srt
+            ffmpeg -v error -f lavfi -i 'testsrc2=size=1920x1080:rate=30:duration=90' \
+              -f lavfi -i 'sine=frequency=510:sample_rate=48000:duration=90' \
+              -f lavfi -i 'sine=frequency=720:sample_rate=48000:duration=90' -i probe.srt \
+              -map 0:v -map 1:a -map 2:a -map 3:s -c:v libx264 -preset fast -g 30 \
+              -c:a:0 eac3 -c:a:1 aac -c:s ass probe.mkv
+          fi
           printf '1\n00:00:00,000 --> 00:00:12,000\nExternal SRT opening\n\n2\n00:00:12,000 --> 00:01:29,000\nExternal SRT after seek\n' > probe.srt
-          xcodegen generate --spec sample-buffer-probe.yml
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate --spec sample-buffer-probe.yml
       - name: Compile the physical iPad probe
         working-directory: ${{ runner.temp }}/mpv-probe
         run: |
