@@ -198,9 +198,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$MPV_PROBE_RUN" =~ ^[1-9][0-9]*$ ]]
-          probe_match=$(gh run view "$MPV_PROBE_RUN" --repo "$GITHUB_REPOSITORY" \
-            --json status,conclusion,headBranch,workflowName \
-            --jq '.status == "completed" and .conclusion == "success" and .headBranch == "codex/ipad-mpv-pip-check" and .workflowName == "iOS mpv sample buffer PiP probe"')
+          probe_match=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MPV_PROBE_RUN" \
+            --jq '.status == "completed" and .conclusion == "success" and .head_branch == "codex/ipad-mpv-pip-check" and .path == ".github/workflows/ios-mpv-probe.yml"')
           test "$probe_match" = true
           mpv_package=app/ios/Frameworks/MPVKit
           git clone --depth 1 --branch 1.0.0 https://github.com/mpvkit/MPVKit.git "$mpv_package"
