@@ -34,7 +34,7 @@ private final class MpvSampleBufferProbe: UIViewController, AVPictureInPictureCo
     private let statusLabel = UILabel()
     private lazy var player = MpvPlayer(sampleBufferLayer: video.videoLayer)
     private var pictureInPicture: AVPictureInPictureController?
-    private var immediateFrames = false
+    private var immediateFrames = true
     private var fast = false
     private var samples: [[String: Any]] = []
 

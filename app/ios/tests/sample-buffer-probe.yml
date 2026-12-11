@@ -4,8 +4,7 @@ options:
     iOS: '16.0'
 packages:
   MPVKit:
-    url: https://github.com/streamyfin/MPVKit.git
-    revision: d3d341129f77a5eb5251bd8c68fd1243a0ca1c73
+    path: MPVKit
 targets:
   MpvSampleBufferProbe:
     type: application
@@ -19,12 +18,12 @@ targets:
         buildPhase: resources
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: org.animeko.mpv-sample-buffer-clock-probe
+        PRODUCT_BUNDLE_IDENTIFIER: org.animeko.mpv-sample-buffer-041-probe
         SWIFT_VERSION: '5.0'
         TARGETED_DEVICE_FAMILY: '1,2'
     dependencies:
       - package: MPVKit
-        product: MPVKit-GPL
+        product: MPVKit
     info:
       path: Info.plist
       properties:

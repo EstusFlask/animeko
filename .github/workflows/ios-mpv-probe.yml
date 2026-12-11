@@ -15,9 +15,46 @@ permissions:
 jobs:
   probe:
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
+      - name: Build mpv 0.41.0 with sample buffer output
+        run: |
+          set -euo pipefail
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          brew install meson ninja nasm
+          git clone --depth 1 --branch 1.0.0 https://github.com/mpvkit/MPVKit.git "$RUNNER_TEMP/MPVKit"
+          cd "$RUNNER_TEMP/MPVKit"
+          test "$(git rev-parse HEAD)" = 288527dffbc6d3e63cce147fc7b520c64a791603
+          git clone --depth 1 --branch v0.41.0 https://github.com/mpv-player/mpv.git dist/libmpv-v0.41.0
+          test "$(git -C dist/libmpv-v0.41.0 rev-parse HEAD)" = 41f6a645068483470267271e1d09966ca3b9f413
+          for patch in Sources/BuildScripts/patch/libmpv/*.patch; do
+            git -C dist/libmpv-v0.41.0 apply "$PWD/$patch"
+          done
+          curl --fail --location --retry 3 \
+            https://raw.githubusercontent.com/streamyfin/MPVKit/d3d341129f77a5eb5251bd8c68fd1243a0ca1c73/Sources/BuildScripts/patch/libmpv/0004-avfoundation-video-output.patch \
+            -o "$RUNNER_TEMP/vo-avfoundation.patch"
+          git -C dist/libmpv-v0.41.0 apply --exclude=video/out/vo.c "$RUNNER_TEMP/vo-avfoundation.patch"
+          python3 - <<'PY'
+          from pathlib import Path
+          module = Path("dist/libmpv-v0.41.0/video/out/vo.c")
+          source = module.read_text()
+          declaration = "extern const struct vo_driver video_out_libmpv;"
+          drivers = "    &video_out_libmpv,"
+          assert source.count(declaration) == source.count(drivers) == 1
+          module.write_text(source.replace(declaration, "extern const struct vo_driver video_out_avfoundation;\n" + declaration)
+              .replace(drivers, "#if HAVE_VO_AVFOUNDATION\n    &video_out_avfoundation,\n#endif\n" + drivers))
+          PY
+          make build platform=ios version=1.0.0
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          package = Path("Package.swift")
+          source, count = re.subn(r'(name: "Libmpv",)\s+url: "[^"]+",\s+checksum: "[^"]+"',
+              r'\1\n            path: "dist/release/xcframework/Libmpv.xcframework"', package.read_text())
+          assert count == 1
+          package.write_text(source)
+          PY
       - name: Prepare iPad test app
         run: |
           set -euo pipefail
@@ -31,6 +68,7 @@ jobs:
           fi
           mkdir -p "$RUNNER_TEMP/mpv-probe"
           cp app/ios/Animeko/MpvPlayer.swift app/ios/tests/{MpvSampleBufferProbe.swift,sample-buffer-probe.yml} "$RUNNER_TEMP/mpv-probe"
+          ln -s "$RUNNER_TEMP/MPVKit" "$RUNNER_TEMP/mpv-probe/MPVKit"
           cd "$RUNNER_TEMP/mpv-probe"
           printf '1\n00:00:00,000 --> 00:01:29,000\nEmbedded ASS caption\n' > probe.srt
           ffmpeg -v error -f lavfi -i 'testsrc2=size=640x360:rate=30:duration=90' \
