@@ -4,14 +4,12 @@ import argparse
 import http.server
 import json
 from pathlib import Path
+import plistlib
 import re
 import struct
 import subprocess
 import threading
 import time
-
-
-BUNDLE_ID = "org.animeko.mpv-pip-probe"
 
 
 class Fixture(http.server.BaseHTTPRequestHandler):
@@ -71,11 +69,12 @@ def main():
     parser.add_argument("--device")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
+    bundle_id = plistlib.loads((args.app / "Info.plist").read_bytes())["CFBundleIdentifier"]
     device = args.device or ipad()["udid"]
     run("xcrun", "simctl", "bootstatus", device, "-b")
     run("xcrun", "simctl", "install", device, args.app)
     documents = Path(run(
-        "xcrun", "simctl", "get_app_container", device, BUNDLE_ID, "data", capture_output=True, text=True,
+        "xcrun", "simctl", "get_app_container", device, bundle_id, "data", capture_output=True, text=True,
     ).strip()) / "Documents"
     result, failure = documents / "result.json", documents / "error.txt"
     for path in (result, failure):
@@ -86,7 +85,7 @@ def main():
         worker.start()
         try:
             run("xcrun", "simctl", "launch", "--terminate-running-process",
-                f"--stdout={args.output / 'stdout.log'}", f"--stderr={args.output / 'stderr.log'}", device, BUNDLE_ID,
+                f"--stdout={args.output / 'stdout.log'}", f"--stderr={args.output / 'stderr.log'}", device, bundle_id,
                 f"http://127.0.0.1:{server.server_port}/Videos/probe/stream.mkv?static=true")
             deadline = time.monotonic() + 100
             while time.monotonic() < deadline and not result.exists() and not failure.exists():
