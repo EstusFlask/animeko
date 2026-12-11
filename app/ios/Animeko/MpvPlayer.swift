@@ -6,6 +6,7 @@
 import AVFoundation
 import AVKit
 import Libmpv
+import MediaPlayer
 import QuartzCore
 import UIKit
 
@@ -56,6 +57,7 @@ final class MpvPlayer {
     private var hidesNativeSubtitles = false
     private var capturesNativeSubtitles = false
     private var applicationActive = true
+    private var needsPausedFrameAfterBackground = false
     private var automaticallyEntersPictureInPicture = false
     private var pictureInPictureTransition: DispatchWorkItem?
 
@@ -89,7 +91,8 @@ final class MpvPlayer {
         if UIDevice.current.userInterfaceIdiom == .pad,
            AVPictureInPictureController.isPictureInPictureSupported(),
            mpv_set_option_string(handle, "avfoundation-composite-osd", "yes") >= 0 {
-            let output = MpvSampleBufferOutput(player: self, frame: view.bounds)
+            let hasImmediatePresentation = mpv_set_option_string(handle, "avfoundation-display-immediately", "yes") >= 0
+            let output = MpvSampleBufferOutput(player: self, frame: view.bounds, usesPlaybackClock: hasImmediatePresentation)
             output.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             view.addSubview(output)
             sampleBufferOutput = output
@@ -157,6 +160,11 @@ final class MpvPlayer {
         applyPauseState()
     }
 
+    func applicationDidEnterBackground() {
+        needsPausedFrameAfterBackground = sampleBufferOutput != nil && state.width > 0 &&
+            (state.status == .ready || state.status == .ended) && !playWhenReady
+    }
+
     func setApplicationActive(_ active: Bool) {
         guard applicationActive != active else { return }
         applicationActive = active
@@ -174,13 +182,24 @@ final class MpvPlayer {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: transition)
         }
         applyPauseState()
+        if active {
+            let restorePausedFrame = needsPausedFrameAfterBackground
+            needsPausedFrameAfterBackground = false
+            if let output = sampleBufferOutput, !output.isPresenting {
+                let flushed = output.flushFailedRenderer()
+                if (flushed || restorePausedFrame), activeSeek == nil, nextSeek == nil, state.position.isFinite {
+                    // A paused session needs a fresh sample after the system purges its video surface.
+                    seek(to: Int64(max(0, state.position) * 1_000)) {}
+                }
+            }
+        }
     }
 
     private func applyPauseState() {
         let canRender = applicationActive || pictureInPictureTransition != nil || sampleBufferOutput?.isPresenting == true
         state.paused = !playWhenReady || !canRender
         set("pause", state.paused ? "yes" : "no")
-        sampleBufferOutput?.invalidatePlaybackState()
+        sampleBufferOutput?.updatePlaybackClock()
     }
 
     func setPictureInPictureAutomatic(_ enabled: Bool) {
@@ -206,6 +225,7 @@ final class MpvPlayer {
         sawSeekEvent = false
         hidesNativeSubtitles = false
         capturesNativeSubtitles = false
+        needsPausedFrameAfterBackground = false
         pictureInPictureTransition?.cancel()
         pictureInPictureTransition = nil
         state = State()
@@ -365,8 +385,11 @@ final class MpvPlayer {
     private func readEvents() {
         guard let client else { return }
         defer {
-            if state.status == .ready && state.width > 0 && state.position > 0.5 {
-                sampleBufferOutput?.prepare(automatic: automaticallyEntersPictureInPicture)
+            if let output = sampleBufferOutput {
+                output.updatePlaybackClock()
+                if state.status == .ready && state.width > 0 && state.position > 0.5 {
+                    output.prepare(automatic: automaticallyEntersPictureInPicture)
+                }
             }
         }
         while self.client == client, let pointer = mpv_wait_event(client, 0) {
@@ -480,12 +503,24 @@ private final class MpvSampleBufferOutput: UIView, AVPictureInPictureControllerD
     private(set) var isPresenting = false
     private weak var player: MpvPlayer?
     private var controller: AVPictureInPictureController?
+    private var lastClockRate: Double?
+    private var lastDuration: Double?
+    private var lastPaused: Bool?
+    private var previousSkipIntervals: (forward: [NSNumber], backward: [NSNumber])?
 
-    init(player: MpvPlayer, frame: CGRect) {
+    init(player: MpvPlayer, frame: CGRect, usesPlaybackClock: Bool) {
         self.player = player
         super.init(frame: frame)
         isUserInteractionEnabled = false
         displayLayer.videoGravity = .resizeAspect
+        if usesPlaybackClock {
+            var timebase: CMTimebase?
+            if CMTimebaseCreateWithSourceClock(
+                allocator: kCFAllocatorDefault, sourceClock: CMClockGetHostTimeClock(), timebaseOut: &timebase
+            ) == noErr {
+                displayLayer.controlTimebase = timebase
+            }
+        }
     }
 
     required init?(coder: NSCoder) { return nil }
@@ -497,6 +532,12 @@ private final class MpvSampleBufferOutput: UIView, AVPictureInPictureControllerD
         pip.delegate = self
         pip.canStartPictureInPictureAutomaticallyFromInline = automatic
         controller = pip
+        if displayLayer.controlTimebase != nil {
+            let commands = MPRemoteCommandCenter.shared()
+            previousSkipIntervals = (commands.skipForwardCommand.preferredIntervals, commands.skipBackwardCommand.preferredIntervals)
+            commands.skipForwardCommand.preferredIntervals = [15]
+            commands.skipBackwardCommand.preferredIntervals = [15]
+        }
         pip.invalidatePlaybackState()
     }
 
@@ -504,7 +545,43 @@ private final class MpvSampleBufferOutput: UIView, AVPictureInPictureControllerD
         controller?.canStartPictureInPictureAutomaticallyFromInline = enabled
     }
 
-    func invalidatePlaybackState() { controller?.invalidatePlaybackState() }
+    @discardableResult
+    func flushFailedRenderer() -> Bool {
+        if #available(iOS 17.0, *) {
+            let renderer = displayLayer.sampleBufferRenderer
+            guard renderer.requiresFlushToResumeDecoding || renderer.status == .failed else { return false }
+            renderer.flush()
+        } else {
+            guard displayLayer.requiresFlushToResumeDecoding || displayLayer.status == .failed else { return false }
+            displayLayer.flush()
+        }
+        return true
+    }
+
+    func updatePlaybackClock(force: Bool = false) {
+        guard let player else { return }
+        let state = player.state
+        if let timebase = displayLayer.controlTimebase, state.position.isFinite {
+            let upperBound = state.duration > 0 ? max(0, state.duration - 0.001) : state.position
+            let position = max(0, min(upperBound, state.position))
+            let isAdvancing = state.status == .ready && !state.paused && !state.buffering
+                && (state.duration <= 0 || state.position < upperBound)
+            let rate = isAdvancing && state.speed.isFinite ? state.speed : 0
+            let clockPosition = CMTimebaseGetTime(timebase).seconds
+            if force || lastClockRate != rate || !clockPosition.isFinite || abs(clockPosition - position) > 0.25 {
+                CMTimebaseSetRateAndAnchorTime(
+                    timebase, rate: rate, anchorTime: CMTime(seconds: position, preferredTimescale: 1_000),
+                    immediateSourceTime: CMClockGetTime(CMClockGetHostTimeClock())
+                )
+                lastClockRate = rate
+            }
+        }
+        if force || lastDuration != state.duration || lastPaused != state.paused {
+            lastDuration = state.duration
+            lastPaused = state.paused
+            controller?.invalidatePlaybackState()
+        }
+    }
 
     func start() {
         guard isPossible && !isPresenting else { return }
@@ -519,6 +596,11 @@ private final class MpvSampleBufferOutput: UIView, AVPictureInPictureControllerD
         stop()
         controller?.delegate = nil
         controller = nil
+        if let intervals = previousSkipIntervals {
+            let commands = MPRemoteCommandCenter.shared()
+            commands.skipForwardCommand.preferredIntervals = intervals.forward
+            commands.skipBackwardCommand.preferredIntervals = intervals.backward
+        }
     }
 
     func pictureInPictureControllerWillStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
@@ -551,6 +633,9 @@ private final class MpvSampleBufferOutput: UIView, AVPictureInPictureControllerD
 
     func pictureInPictureControllerTimeRangeForPlayback(_ controller: AVPictureInPictureController) -> CMTimeRange {
         guard let player, player.state.status == .ready || player.state.status == .ended else { return .invalid }
+        if displayLayer.controlTimebase != nil, player.state.duration.isFinite, player.state.duration > 0 {
+            return CMTimeRange(start: .zero, duration: CMTime(seconds: player.state.duration, preferredTimescale: 1_000))
+        }
         return CMTimeRange(start: .zero, duration: .positiveInfinity)
     }
 
@@ -565,10 +650,20 @@ private final class MpvSampleBufferOutput: UIView, AVPictureInPictureControllerD
     func pictureInPictureController(
         _ controller: AVPictureInPictureController, skipByInterval skipInterval: CMTime, completion completionHandler: @escaping () -> Void
     ) {
-        guard let player, skipInterval.seconds.isFinite else { completionHandler(); return }
-        let seconds = min(max(player.state.position + skipInterval.seconds, 0), player.state.duration)
-        guard seconds.isFinite else { completionHandler(); return }
-        player.seek(to: Int64(seconds * 1000), completion: completionHandler)
+        let interval = skipInterval.seconds
+        guard let player, interval.isFinite, interval != 0, player.state.position.isFinite,
+              player.state.duration.isFinite, player.state.duration > 0 else { completionHandler(); return }
+        let seconds = min(max(player.state.position + (interval > 0 ? 15 : -15), 0), player.state.duration)
+        var completed = false
+        let finish = { [weak self] in
+            guard !completed else { return }
+            completed = true
+            self?.updatePlaybackClock(force: true)
+            completionHandler()
+        }
+        // AVKit must leave its seeking state even if the source stops answering during a seek.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: finish)
+        player.seek(to: Int64(seconds * 1_000), completion: finish)
     }
 }
 
