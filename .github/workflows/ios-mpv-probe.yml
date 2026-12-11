@@ -59,11 +59,12 @@ jobs:
           unzip -q "$RUNNER_TEMP/mediamp.zip"
           test -f MediampFFmpegKit.xcframework/Info.plist
           printf '1\n00:00:00,000 --> 00:01:29,000\nmpv probe subtitle\n' > probe.srt
+          printf '1\n00:00:00,000 --> 00:01:29,000\n請問這個地方還有什麼問題\n' > unnamed.srt
           ffmpeg -v error -f lavfi -i 'testsrc2=size=320x180:rate=30:duration=90' \
             -f lavfi -i 'sine=frequency=510:sample_rate=48000:duration=90' \
-            -f lavfi -i 'sine=frequency=720:sample_rate=48000:duration=90' -i probe.srt \
-            -map 0:v -map 1:a -map 2:a -map 3:s -c:v libx264 -preset fast -g 30 \
-            -c:a:0 eac3 -c:a:1 aac -c:s ass probe.mkv
+            -f lavfi -i 'sine=frequency=720:sample_rate=48000:duration=90' -i probe.srt -i unnamed.srt \
+            -map 0:v -map 1:a -map 2:a -map 3:s -map 4:s -c:v libx264 -preset fast -g 30 \
+            -c:a:0 eac3 -c:a:1 aac -c:s ass -metadata:s:s:0 language=und -metadata:s:s:1 language=und probe.mkv
           ffmpeg -v error -i probe.mkv -i probe.srt -map 0:v:0 -map 0:a:1 -map 1:s:0 \
             -c:v copy -c:a copy -c:s mov_text -metadata:s:s:0 language=eng caption-probe.mp4
           printf '1\n00:00:00,000 --> 00:01:29,000\nmpv external subtitle\n' > probe.srt

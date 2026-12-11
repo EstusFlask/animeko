@@ -30,6 +30,7 @@ final class MpvLifecycleProbe: UIViewController, AVPictureInPictureControllerDel
             button("Play / Pause", action: #selector(togglePlayback)),
             button("AVKit captions", action: #selector(playAVKit)),
             button("Start PiP", action: #selector(startPictureInPicture)),
+            button("Sample tracks", action: #selector(sampleTracks)),
         ])
         buttons.spacing = 16
         buttons.translatesAutoresizingMaskIntoConstraints = false
@@ -65,6 +66,36 @@ final class MpvLifecycleProbe: UIViewController, AVPictureInPictureControllerDel
 
     @objc private func playBaseline() { open(suspendWhenInactive: false) }
     @objc private func playWithSuspension() { open(suspendWhenInactive: true) }
+
+    @objc private func sampleTracks() {
+        open(suspendWhenInactive: true)
+        Task { @MainActor in
+            for _ in 0..<100 {
+                let tracks = player.state.tracks.filter { $0.type == "sub" }
+                if player.state.position > 0.5, tracks.count == 2 {
+                    player.selectSubtitle(tracks[0].id)
+                    if player.selectSubtitleForSampling(tracks[1].id) {
+                        for _ in 0..<30 {
+                            let text = player.readSubtitleSample(tracks[1].id)
+                            if text.contains("請問這個地方還有什麼問題"),
+                               player.primarySubtitleId() == tracks[0].id {
+                                captionLabel.text = "PASS · " + text
+                                _ = player.selectSubtitleForSampling(-1)
+                                record("unnamed-subtitle-sampled")
+                                return
+                            }
+                            try? await Task.sleep(nanoseconds: 100_000_000)
+                        }
+                    }
+                    break
+                }
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+            _ = player.selectSubtitleForSampling(-1)
+            captionLabel.text = "FAIL · subtitle sample"
+            record("unnamed-subtitle-failed")
+        }
+    }
 
     private func open(suspendWhenInactive: Bool) {
         guard let fixture = Bundle.main.url(forResource: "probe", withExtension: "mkv") else { return }

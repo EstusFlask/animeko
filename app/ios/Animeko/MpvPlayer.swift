@@ -15,6 +15,7 @@ final class MpvPlayer {
         let id: Int32
         let type: String
         let name: String
+        let language: String?
         let selected: Bool
     }
 
@@ -196,6 +197,25 @@ final class MpvPlayer {
     func selectSubtitle(_ id: Int32) { set("sid", id >= 0 ? String(id) : "no") }
     func setSubtitleDelay(_ seconds: Double) { set("sub-delay", String(seconds)) }
 
+    func primarySubtitleId() -> Int32 {
+        guard let client else { return -1 }
+        var id: Int64 = -1
+        guard mpv_get_property(client, "current-tracks/sub/id", MPV_FORMAT_INT64, &id) >= 0 else { return -1 }
+        return Int32(clamping: id)
+    }
+
+    func selectSubtitleForSampling(_ id: Int32) -> Bool {
+        guard let client else { return false }
+        if id == primarySubtitleId(), id >= 0 { return true }
+        guard mpv_set_property_string(client, "secondary-sub-visibility", "no") >= 0 else { return false }
+        return mpv_set_property_string(client, "secondary-sid", id >= 0 ? String(id) : "no") >= 0
+    }
+
+    func readSubtitleSample(_ id: Int32) -> String {
+        guard let client else { return "" }
+        return stringProperty(id == primarySubtitleId() ? "sub-text" : "secondary-sub-text", on: client) ?? ""
+    }
+
     func readSubtitleText(capture: Bool) -> String {
         guard let client else { return "" }
         let codec = capture ? stringProperty("current-tracks/sub/codec", on: client) : nil
@@ -373,7 +393,7 @@ final class MpvPlayer {
             }
             guard let id else { return nil }
             return Track(id: id, type: type, name: title.isEmpty ? (language.isEmpty ? "#\(id)" : language) : title,
-                         selected: selected)
+                         language: language.isEmpty ? nil : language, selected: selected)
         }
     }
 }

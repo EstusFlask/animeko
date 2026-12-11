@@ -88,6 +88,18 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
                 self.player.readSubtitleText(capture: true).contains("mpv probe subtitle")
             }
             _ = player.readSubtitleText(capture: false)
+            guard let unnamed = player.state.tracks.first(where: { $0.type == "sub" && $0.id != embedded.id }),
+                  player.selectSubtitleForSampling(unnamed.id) else {
+                throw ProbeFailure("The second embedded subtitle could not be sampled")
+            }
+            try await waitFor("Reading an unnamed subtitle without replacing the primary track") {
+                self.player.primarySubtitleId() == embedded.id
+                    && self.player.readSubtitleSample(unnamed.id).contains("請問這個地方還有什麼問題")
+                    && self.player.readSubtitleSample(embedded.id).contains("mpv probe subtitle")
+            }
+            guard player.selectSubtitleForSampling(-1) else {
+                throw ProbeFailure("The background subtitle sample could not be released")
+            }
             guard player.addSubtitle(subtitle.absoluteString) else {
                 throw ProbeFailure("External subtitle could not be opened")
             }
@@ -155,6 +167,7 @@ final class MpvPlaybackProbeScene: UIResponder, UIWindowSceneDelegate {
                 "fastStartMillis": fastResponse, "normalStartMillis": normalResponse,
                 "audioTracks": audio.count,
                 "embeddedASSDecoded": true, "externalSubtitleDecoded": true,
+                "unnamedSubtitleSampled": true,
                 "avkitSubtitleHandoff": true,
                 "subtitleTracks": player.state.tracks.filter { $0.type == "sub" }.count,
                 "droppedFrames": player.state.droppedFrames,

@@ -35,7 +35,7 @@ targets:
         buildPhase: resources
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: org.animeko.mpv-pip-probe
+        PRODUCT_BUNDLE_IDENTIFIER: org.animeko.mpv-subtitle-sample-probe
         SWIFT_VERSION: '5.0'
         TARGETED_DEVICE_FAMILY: '1,2'
     dependencies:
