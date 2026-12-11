@@ -125,6 +125,12 @@ private final class MpvSampleBufferProbe: UIViewController {
     private func record(_ event: String) {
         let state = player.state
         let layer = player.view.subviews.compactMap { $0.layer as? AVSampleBufferDisplayLayer }.first
+        let readyForDisplay: Bool
+        if #available(iOS 17.4, *) {
+            readyForDisplay = layer?.isReadyForDisplay == true
+        } else {
+            readyForDisplay = layer?.status == .rendering
+        }
         status.text = event + (player.supportsPictureInPicture ? " · sample buffers" : " · Metal")
         samples.append([
             "event": event, "position": state.position, "rate": state.speed, "paused": state.paused,
@@ -135,7 +141,7 @@ private final class MpvSampleBufferProbe: UIViewController {
             "displayStatus": layer?.status.rawValue ?? -1,
             "displayError": (layer?.error as NSError?)?.code ?? 0,
             "requiresFlush": layer?.requiresFlushToResumeDecoding ?? false,
-            "readyForDisplay": layer?.isReadyForDisplay ?? false,
+            "readyForDisplay": readyForDisplay,
         ])
         let path = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("sample-buffer-pip.json")
