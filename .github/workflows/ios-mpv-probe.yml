@@ -27,7 +27,7 @@ jobs:
         run: |
           set -euo pipefail
           export HOMEBREW_NO_AUTO_UPDATE=1
-          brew install meson ninja nasm
+          brew install meson ninja
           git clone --depth 1 --branch 1.0.0 https://github.com/mpvkit/MPVKit.git "$RUNNER_TEMP/MPVKit"
           cd "$RUNNER_TEMP/MPVKit"
           test "$(git rev-parse HEAD)" = 288527dffbc6d3e63cce147fc7b520c64a791603
@@ -49,7 +49,18 @@ jobs:
           assert source.count(declaration) == source.count(drivers) == 1
           module.write_text(source.replace(declaration, "extern const struct vo_driver video_out_avfoundation;\n" + declaration)
               .replace(drivers, "#if HAVE_VO_AVFOUNDATION\n    &video_out_avfoundation,\n#endif\n" + drivers))
+          entry = Path("Sources/BuildScripts/XCFrameworkBuild/main.swift")
+          source = entry.read_text()
+          original = "try BuildFFMPEG().buildALL()"
+          assert source.count(original) == 1
+          entry.write_text(source.replace(original, "try ZipBaseBuild(library: .FFmpeg).buildALL()"))
           PY
+          ffmpeg_dir=dist/FFmpeg-n8.1.2
+          mkdir -p "$ffmpeg_dir"
+          curl --fail --location --retry 3 \
+            https://github.com/mpvkit/MPVKit/releases/download/1.0.0/FFmpeg-all.zip -o "$ffmpeg_dir/FFmpeg.zip"
+          printf '%s  %s\n' edf065ee784591b791afa9d6bbee9106a721966f67b00dd1946d5e1017e08daf "$ffmpeg_dir/FFmpeg.zip" | shasum -a 256 -c
+          unzip -q "$ffmpeg_dir/FFmpeg.zip" -d "$ffmpeg_dir"
           make build platform=ios version=1.0.0
           python3 - <<'PY'
           import re
@@ -60,6 +71,12 @@ jobs:
           assert count == 1
           package.write_text(source)
           PY
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.prebuilt_probe }}
+        with:
+          name: mpv-041-sample-buffer-xcframework
+          path: ${{ runner.temp }}/MPVKit/dist/release/Libmpv.xcframework.zip
+          if-no-files-found: error
       - name: Prepare iPad test app
         run: |
           set -euo pipefail
