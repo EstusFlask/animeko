@@ -44,6 +44,7 @@ private final class MpvSampleBufferProbe: UIViewController {
             button("1× / 2.5×", #selector(changeSpeed)),
             button("Start PiP", #selector(startPiP)),
             button("Pause / Play", #selector(togglePause)),
+            button("Seek", #selector(seek)),
             status,
         ])
         bar.spacing = 10
@@ -58,6 +59,9 @@ private final class MpvSampleBufferProbe: UIViewController {
         )
         NotificationCenter.default.addObserver(
             self, selector: #selector(didEnterBackground), name: UIApplication.didEnterBackgroundNotification, object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(willEnterForeground), name: UIApplication.willEnterForegroundNotification, object: nil
         )
         NotificationCenter.default.addObserver(
             self, selector: #selector(didActivate), name: UIApplication.didBecomeActiveNotification, object: nil
@@ -118,6 +122,12 @@ private final class MpvSampleBufferProbe: UIViewController {
 
     @objc private func startPiP() { player.enterPictureInPicture() }
 
+    @objc private func seek() {
+        let target: Int64 = player.state.position < 20 ? 30_000 : 5_000
+        record("seek")
+        player.seek(to: target) { [weak self] in self?.record("seek-completed") }
+    }
+
     @objc private func togglePause() {
         if player.playWhenReady { player.pause() } else { player.play() }
         record(player.playWhenReady ? "play" : "pause")
@@ -138,6 +148,11 @@ private final class MpvSampleBufferProbe: UIViewController {
     @objc private func didEnterBackground() {
         player.applicationDidEnterBackground()
         record("background")
+    }
+
+    @objc private func willEnterForeground() {
+        player.applicationWillEnterForeground()
+        record("foreground")
     }
 
     private func monitorPiP() {
