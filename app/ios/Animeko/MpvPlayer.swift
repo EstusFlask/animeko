@@ -169,6 +169,10 @@ final class MpvPlayer {
             (state.status == .ready || state.status == .ended) && !playWhenReady
     }
 
+    func applicationWillEnterForeground() {
+        if needsPausedFrameAfterBackground { sampleBufferOutput?.restoreFrameIfNeeded() }
+    }
+
     func setApplicationActive(_ active: Bool) {
         guard applicationActive != active else { return }
         applicationActive = active
@@ -190,10 +194,15 @@ final class MpvPlayer {
             let restorePausedFrame = needsPausedFrameAfterBackground
             needsPausedFrameAfterBackground = false
             if let output = sampleBufferOutput, !output.isPresenting {
-                let flushed = output.flushFailedRenderer()
-                if (flushed || restorePausedFrame), activeSeek == nil, nextSeek == nil, state.position.isFinite {
-                    // A paused session needs a fresh sample after the system purges its video surface.
-                    seek(to: Int64(max(0, state.position) * 1_000)) {}
+                let flushed = output.restoreFrameIfNeeded()
+                if flushed || restorePausedFrame {
+                    // The retained frame stays visible while a seek refreshes decoding after suspension.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self, weak output] in
+                        guard let self, let output, self.sampleBufferOutput === output, self.applicationActive,
+                              !output.isPresenting, self.activeSeek == nil, self.nextSeek == nil,
+                              self.state.position.isFinite else { return }
+                        self.seek(to: Int64(max(0, self.state.position) * 1_000)) {}
+                    }
                 }
             }
         }
@@ -554,11 +563,30 @@ final class MpvPlayer {
     }
 }
 
+private final class MpvSampleBufferLayer: AVSampleBufferDisplayLayer {
+    // The video output enqueues from its rendering thread. UIKit can replay the last sample on the main thread.
+    private let sampleLock = NSLock()
+    private var lastSample: CMSampleBuffer?
+
+    override func enqueue(_ sampleBuffer: CMSampleBuffer) {
+        sampleLock.withLock {
+            lastSample = sampleBuffer
+            super.enqueue(sampleBuffer)
+        }
+    }
+
+    func replayLastSample() {
+        sampleLock.withLock {
+            if let lastSample { super.enqueue(lastSample) }
+        }
+    }
+}
+
 private final class MpvSampleBufferOutput: UIView, AVPictureInPictureControllerDelegate,
     AVPictureInPictureSampleBufferPlaybackDelegate {
-    override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }
+    override class var layerClass: AnyClass { MpvSampleBufferLayer.self }
 
-    var displayLayer: AVSampleBufferDisplayLayer { layer as! AVSampleBufferDisplayLayer }
+    var displayLayer: MpvSampleBufferLayer { layer as! MpvSampleBufferLayer }
     var isPossible: Bool { controller?.isPictureInPicturePossible == true }
     var isActive: Bool { controller?.isPictureInPictureActive == true }
     private(set) var isPresenting = false
@@ -606,8 +634,19 @@ private final class MpvSampleBufferOutput: UIView, AVPictureInPictureControllerD
         controller?.canStartPictureInPictureAutomaticallyFromInline = enabled
     }
 
+    var hasDisplayedFrame: Bool {
+        if #available(iOS 17.4, *) { return displayLayer.isReadyForDisplay }
+        return displayLayer.status == .rendering
+    }
+
     @discardableResult
-    func flushFailedRenderer() -> Bool {
+    func restoreFrameIfNeeded() -> Bool {
+        let flushed = flushFailedRenderer()
+        if flushed || !hasDisplayedFrame { displayLayer.replayLastSample() }
+        return flushed
+    }
+
+    private func flushFailedRenderer() -> Bool {
         if #available(iOS 17.0, *) {
             let renderer = displayLayer.sampleBufferRenderer
             guard renderer.requiresFlushToResumeDecoding || renderer.status == .failed else { return false }
@@ -665,12 +704,15 @@ private final class MpvSampleBufferOutput: UIView, AVPictureInPictureControllerD
     }
 
     func pictureInPictureControllerWillStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        _ = flushFailedRenderer()
+        displayLayer.replayLastSample()
         isPresenting = true
         player?.pictureInPicturePresentationChanged()
     }
 
     func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         isPresenting = false
+        restoreFrameIfNeeded()
         player?.pictureInPicturePresentationChanged()
     }
 

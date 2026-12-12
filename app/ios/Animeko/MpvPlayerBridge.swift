@@ -29,6 +29,11 @@ final class MpvPlayerBridge: NSObject, ISwiftMpvPlayer {
             self?.player.applicationDidEnterBackground()
         })
         observers.append(NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.player.applicationWillEnterForeground()
+        })
+        observers.append(NotificationCenter.default.addObserver(
             forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
             self?.player.setApplicationActive(true)
