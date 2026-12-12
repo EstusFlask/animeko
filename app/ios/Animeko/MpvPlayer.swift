@@ -69,6 +69,7 @@ final class MpvPlayer {
     var isInPictureInPicture: Bool { sampleBufferOutput?.isActive == true }
 
     private static let bitmapSubtitleCodecs: Set<String> = ["dvd_subtitle", "hdmv_pgs_subtitle", "dvb_subtitle", "xsub"]
+    private static let pictureInPictureSubtitleScale = "1.65"
 
     init() {
         view.backgroundColor = .black
@@ -216,6 +217,7 @@ final class MpvPlayer {
     fileprivate func pictureInPicturePresentationChanged() {
         pictureInPictureTransition?.cancel()
         pictureInPictureTransition = nil
+        set("sub-scale", sampleBufferOutput?.isPresenting == true ? Self.pictureInPictureSubtitleScale : "1")
         _ = readSubtitleText(capture: capturesNativeSubtitles)
         updatePictureInPictureSubtitle()
         applyPauseState()
@@ -363,6 +365,7 @@ final class MpvPlayer {
         }
         pictureInPictureSubtitle = (file, added.id)
         set("secondary-sub-pos", "100")
+        set("secondary-sub-scale", Self.pictureInPictureSubtitleScale)
         set("secondary-sub-delay", String(subtitleDelay))
         updatePictureInPictureSubtitle()
     }
