@@ -1,0 +1,174 @@
+diff --git a/video/out/vo_avfoundation.m b/video/out/vo_avfoundation.m
+index e166e08..924f105 100644
+--- a/video/out/vo_avfoundation.m
++++ b/video/out/vo_avfoundation.m
+@@ -60,0 +61 @@ struct priv {
++    OSType output_pool_format;
+@@ -182 +183 @@ static bool create_output_pool(struct vo *vo, int w, int h, OSType format)
+-        &p->output_pool_h, NULL, w, h, outputFormat, "composite output");
++        &p->output_pool_h, &p->output_pool_format, w, h, outputFormat, "composite output");
+@@ -185,2 +186,2 @@ static bool create_output_pool(struct vo *vo, int w, int h, OSType format)
+-// Copy HDR metadata from source to destination pixel buffer
+-static void copy_hdr_metadata(CVPixelBufferRef src, CVPixelBufferRef dst)
++// Keep the decoder's display geometry and propagate color metadata for the RGB samples.
++static void copy_output_metadata(CVPixelBufferRef src, CVPixelBufferRef dst)
+@@ -187,0 +189 @@ static void copy_hdr_metadata(CVPixelBufferRef src, CVPixelBufferRef dst)
++    CVBufferRemoveAllAttachments(dst);
+@@ -188,0 +191,3 @@ static void copy_hdr_metadata(CVPixelBufferRef src, CVPixelBufferRef dst)
++        kCVImageBufferCleanApertureKey,
++        kCVImageBufferPixelAspectRatioKey,
++        kCVImageBufferDisplayDimensionsKey,
+@@ -191 +195,0 @@ static void copy_hdr_metadata(CVPixelBufferRef src, CVPixelBufferRef dst)
+-        kCVImageBufferYCbCrMatrixKey,
+@@ -525 +529 @@ static void render_osd(struct vo *vo, double pts)
+-// Composite subtitle onto video frame using Core Image (GPU) - HDR compatible
++// Present the same RGB format and geometry across subtitle cue boundaries.
+@@ -529,21 +533,4 @@ static CVPixelBufferRef composite_frame(struct vo *vo, CVPixelBufferRef videoBuf
+-
+-    if (!p->cachedSubtitleImage || !p->has_subtitle)
+-        return NULL;
+-
+-    size_t videoW = CVPixelBufferGetWidth(videoBuffer);
+-    size_t videoH = CVPixelBufferGetHeight(videoBuffer);
+-
+-    // Upscale to display resolution for crisp subtitles
+-    size_t outW = videoW;
+-    size_t outH = videoH;
+-    if (p->display_height > 0 && videoH < (size_t)p->display_height) {
+-        CGFloat scale = (CGFloat)p->display_height / (CGFloat)videoH;
+-        outW = (size_t)(videoW * scale);
+-        outH = (size_t)p->display_height;
+-    }
+-
+-    // Detect original pixel format to preserve quality
+-    OSType sourceFormat = CVPixelBufferGetPixelFormatType(videoBuffer);
+-
+-    // Ensure output pool matches dimensions and format
+-    if (!create_output_pool(vo, (int)outW, (int)outH, sourceFormat))
++    size_t width = CVPixelBufferGetWidth(videoBuffer);
++    size_t height = CVPixelBufferGetHeight(videoBuffer);
++    if (!create_output_pool(vo, (int)width, (int)height,
++                            CVPixelBufferGetPixelFormatType(videoBuffer)))
+@@ -552,7 +539,3 @@ static CVPixelBufferRef composite_frame(struct vo *vo, CVPixelBufferRef videoBuf
+-    // Get output buffer from pool
+-    CVPixelBufferRef outputBuffer = NULL;
+-    CVReturn status = CVPixelBufferPoolCreatePixelBuffer(
+-        kCFAllocatorDefault, p->outputPool, &outputBuffer);
+-
+-    if (status != kCVReturnSuccess || !outputBuffer) {
+-        MP_ERR(vo, "Failed to get output buffer from pool: %d\n", status);
++    CVPixelBufferRef output = NULL;
++    if (CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, p->outputPool, &output)
++        != kCVReturnSuccess || !output)
+@@ -560 +542,0 @@ static CVPixelBufferRef composite_frame(struct vo *vo, CVPixelBufferRef videoBuf
+-    }
+@@ -562,4 +544 @@ static CVPixelBufferRef composite_frame(struct vo *vo, CVPixelBufferRef videoBuf
+-    // Copy HDR metadata from input to output buffer BEFORE rendering
+-    copy_hdr_metadata(videoBuffer, outputBuffer);
+-
+-    // Use autoreleasepool to ensure CIImage objects are released promptly
++    copy_output_metadata(videoBuffer, output);
+@@ -567,49 +546,11 @@ static CVPixelBufferRef composite_frame(struct vo *vo, CVPixelBufferRef videoBuf
+-        // Create CIImages - preserve color space from source for HDR
+-        CGColorSpaceRef srcColorSpace = CVImageBufferGetColorSpace(videoBuffer);
+-        CGColorSpaceRef fallbackColorSpace = NULL;
+-        if (!srcColorSpace) {
+-            fallbackColorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+-            srcColorSpace = fallbackColorSpace;
+-        }
+-
+-        CIImage *videoImage;
+-        if (srcColorSpace) {
+-            NSDictionary *videoOptions = @{
+-                kCIImageColorSpace: (__bridge id)srcColorSpace
+-            };
+-            videoImage = [CIImage imageWithCVPixelBuffer:videoBuffer options:videoOptions];
+-        } else {
+-            videoImage = [CIImage imageWithCVPixelBuffer:videoBuffer];
+-        }
+-
+-        if (fallbackColorSpace)
+-            CGColorSpaceRelease(fallbackColorSpace);
+-
+-        if (!videoImage) {
+-            CVPixelBufferRelease(outputBuffer);
+-            return NULL;
+-        }
+-
+-        // Scale video to output dimensions if upscaling
+-        if (outW != videoW || outH != videoH) {
+-            CGFloat scaleX = (CGFloat)outW / (CGFloat)videoW;
+-            CGFloat scaleY = (CGFloat)outH / (CGFloat)videoH;
+-            videoImage = [videoImage imageByApplyingTransform:
+-                CGAffineTransformMakeScale(scaleX, scaleY)];
+-        }
+-
+-        CIImage *subtitleImage = [CIImage imageWithCGImage:p->cachedSubtitleImage];
+-
+-        if (!subtitleImage) {
+-            CVPixelBufferRelease(outputBuffer);
+-            return NULL;
+-        }
+-
+-        // Scale subtitle to match output dimensions
+-        CGSize subSize = subtitleImage.extent.size;
+-
+-        if (subSize.width != (CGFloat)outW || subSize.height != (CGFloat)outH) {
+-            CGFloat scaleX = (CGFloat)outW / subSize.width;
+-            CGFloat scaleY = (CGFloat)outH / subSize.height;
+-            subtitleImage = [subtitleImage imageByApplyingTransform:
+-                CGAffineTransformMakeScale(scaleX, scaleY)];
++        CIImage *image = [CIImage imageWithCVPixelBuffer:videoBuffer];
++        if (p->cachedSubtitleImage && p->has_subtitle) {
++            CIImage *subtitle = [CIImage imageWithCGImage:p->cachedSubtitleImage];
++            CGRect clean = CVImageBufferGetCleanRect(videoBuffer);
++            CGSize size = subtitle.extent.size;
++            if (!CGRectIsEmpty(clean) && size.width > 0 && size.height > 0) {
++                CGAffineTransform transform = CGAffineTransformMake(
++                    clean.size.width / size.width, 0, 0, clean.size.height / size.height,
++                    clean.origin.x, clean.origin.y);
++                image = [[subtitle imageByApplyingTransform:transform] imageByCompositingOverImage:image];
++            }
+@@ -618,12 +559,5 @@ static CVPixelBufferRef composite_frame(struct vo *vo, CVPixelBufferRef videoBuf
+-        // Composite subtitle over video
+-        CIImage *composited = [subtitleImage imageByCompositingOverImage:videoImage];
+-
+-        // Render to output buffer, preserving color space
+-        CGColorSpaceRef outputColorSpace = CVImageBufferGetColorSpace(videoBuffer);
+-        if (outputColorSpace) {
+-            [p->ciContext render:composited
+-                 toCVPixelBuffer:outputBuffer
+-                          bounds:composited.extent
+-                      colorSpace:outputColorSpace];
+-        } else {
+-            [p->ciContext render:composited toCVPixelBuffer:outputBuffer];
++        CGColorSpaceRef sourceSpace = CVImageBufferGetColorSpace(videoBuffer);
++        CGColorSpaceRef fallback = NULL;
++        if (!sourceSpace || CGColorSpaceGetModel(sourceSpace) != kCGColorSpaceModelRGB) {
++            fallback = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
++            sourceSpace = fallback;
+@@ -630,0 +565,7 @@ static CVPixelBufferRef composite_frame(struct vo *vo, CVPixelBufferRef videoBuf
++        [p->ciContext render:image toCVPixelBuffer:output
++                      bounds:CGRectMake(0, 0, width, height) colorSpace:sourceSpace];
++        if (sourceSpace)
++            CVBufferSetAttachment(output, kCVImageBufferCGColorSpaceKey, sourceSpace,
++                                  kCVAttachmentMode_ShouldPropagate);
++        if (fallback)
++            CGColorSpaceRelease(fallback);
+@@ -632,2 +573 @@ static CVPixelBufferRef composite_frame(struct vo *vo, CVPixelBufferRef videoBuf
+-
+-    return outputBuffer;
++    return output;
+@@ -807,4 +747,6 @@ static bool draw_frame(struct vo *vo, struct vo_frame *frame)
+-            CVPixelBufferRef composited = composite_frame(vo, pixbuf);
+-            if (composited) {
+-                finalBuffer = composited;
+-                needsRelease = true;
++            finalBuffer = composite_frame(vo, pixbuf);
++            if (!finalBuffer) {
++                if (pixbufNeedsRelease)
++                    CVPixelBufferRelease(pixbuf);
++                mp_image_unrefp(&mpi);
++                return false;
+@@ -811,0 +754 @@ static bool draw_frame(struct vo *vo, struct vo_frame *frame)
++            needsRelease = true;

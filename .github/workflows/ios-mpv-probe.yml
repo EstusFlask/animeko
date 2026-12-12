@@ -47,6 +47,12 @@ jobs:
           git -C dist/libmpv-v0.41.0 apply --exclude=video/out/vo.c "$RUNNER_TEMP/vo-avfoundation.patch"
           python3 - <<'PY'
           from pathlib import Path
+          driver = Path("dist/libmpv-v0.41.0/video/out/vo_avfoundation.m")
+          driver.write_text("".join(line.rstrip() + "\n" for line in driver.read_text().splitlines()))
+          PY
+          git -C dist/libmpv-v0.41.0 apply --unidiff-zero "$GITHUB_WORKSPACE/.github/scripts/ios-sample-buffer-stable-composite.patch"
+          python3 - <<'PY'
+          from pathlib import Path
           module = Path("dist/libmpv-v0.41.0/video/out/vo.c")
           source = module.read_text()
           declaration = "extern const struct vo_driver video_out_libmpv;"
@@ -156,14 +162,14 @@ jobs:
               ln -s "$ffmpeg" "$RUNNER_TEMP/ffmpeg-bin/ffmpeg"
               export PATH="$RUNNER_TEMP/ffmpeg-bin:$PATH"
             fi
-            printf '1\n00:00:00,000 --> 00:01:29,000\nEmbedded ASS caption\n' > probe.srt
-            ffmpeg -v error -f lavfi -i 'testsrc2=size=1920x1080:rate=30:duration=90' \
+            printf '1\n00:00:02,000 --> 00:00:07,000\nEmbedded ASS caption\n\n2\n00:00:11,000 --> 00:01:29,000\nEmbedded ASS after gap\n' > probe.srt
+            ffmpeg -v error -f lavfi -i 'smptebars=size=1280x720:rate=30:duration=90,drawbox=x=0:y=14:w=iw:h=8:c=white:t=fill' \
               -f lavfi -i 'sine=frequency=510:sample_rate=48000:duration=90' \
               -f lavfi -i 'sine=frequency=720:sample_rate=48000:duration=90' -i probe.srt \
               -map 0:v -map 1:a -map 2:a -map 3:s -c:v libx264 -preset fast -g 30 \
               -c:a:0 eac3 -c:a:1 aac -c:s ass probe.mkv
           fi
-          printf '1\n00:00:00,000 --> 00:00:12,000\nExternal SRT opening\n\n2\n00:00:12,000 --> 00:01:29,000\nExternal SRT after seek\n' > probe.srt
+          printf '1\n00:00:02,000 --> 00:00:07,000\nExternal SRT opening\n\n2\n00:00:11,000 --> 00:01:29,000\nExternal SRT after gap\n' > probe.srt
           "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate --spec sample-buffer-probe.yml
       - name: Compile the physical iPad probe
         working-directory: ${{ runner.temp }}/mpv-probe
