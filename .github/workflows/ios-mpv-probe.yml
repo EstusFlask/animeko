@@ -13,7 +13,7 @@ on:
         type: boolean
         default: false
       reuse_framework:
-        description: Reuse the tested on-demand PiP build of mpv 0.41.0
+        description: Reuse the tested PiP build of mpv 0.41.0
         type: boolean
         default: false
 
@@ -116,8 +116,8 @@ jobs:
           git clone --depth 1 --branch 1.0.0 https://github.com/mpvkit/MPVKit.git "$RUNNER_TEMP/MPVKit"
           cd "$RUNNER_TEMP/MPVKit"
           test "$(git rev-parse HEAD)" = 288527dffbc6d3e63cce147fc7b520c64a791603
-          gh run download 48801753817 --repo "$GITHUB_REPOSITORY" --name mpv-041-sample-buffer-xcframework
-          printf '%s  %s\n' 3bf9f47356e7570ed5d6bbf40e30de13e0dacb9c37b63824d53fc878b7716117 Libmpv.xcframework.zip | shasum -a 256 -c
+          gh run download 49015410048 --repo "$GITHUB_REPOSITORY" --name mpv-041-sample-buffer-xcframework
+          printf '%s  %s\n' 68fe8b9a7604a9443158c69f0fb3d76ffbb716514d1780b0ae0159dfc29cdac2 Libmpv.xcframework.zip | shasum -a 256 -c
           unzip -q Libmpv.xcframework.zip
           python3 - <<'PY'
           import re
@@ -152,7 +152,7 @@ jobs:
             ln -s "$RUNNER_TEMP/MPVKit" MPVKit
           fi
           if [[ "${{ inputs.reuse_framework }}" == "true" ]]; then
-            gh run download 48801753817 --repo "$GITHUB_REPOSITORY" --name mpv-sample-buffer-probe --dir "$RUNNER_TEMP/fixture"
+            gh run download 49015410048 --repo "$GITHUB_REPOSITORY" --name mpv-sample-buffer-probe --dir "$RUNNER_TEMP/fixture"
             unzip -p "$RUNNER_TEMP/fixture/MpvSampleBufferProbe.ipa" Payload/MpvSampleBufferProbe.app/probe.mkv > probe.mkv
           else
             if ! command -v ffmpeg >/dev/null; then

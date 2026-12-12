@@ -196,11 +196,11 @@ final class MpvPlayer {
             if let output = sampleBufferOutput, !output.isPresenting {
                 let flushed = output.restoreFrameIfNeeded()
                 if flushed || restorePausedFrame {
-                    // Give the renderer time to display the retained sample before requesting a fresh frame.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self, weak output] in
+                    // The retained frame stays visible while a seek refreshes decoding after suspension.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self, weak output] in
                         guard let self, let output, self.sampleBufferOutput === output, self.applicationActive,
-                              !output.isPresenting, !output.hasDisplayedFrame, self.activeSeek == nil,
-                              self.nextSeek == nil, self.state.position.isFinite else { return }
+                              !output.isPresenting, self.activeSeek == nil, self.nextSeek == nil,
+                              self.state.position.isFinite else { return }
                         self.seek(to: Int64(max(0, self.state.position) * 1_000)) {}
                     }
                 }
