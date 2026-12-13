@@ -34,8 +34,8 @@ import org.openani.mediamp.source.MediaData
 class RememberSubtitlePreferenceExtension(
     private val context: PlayerExtensionContext,
     koin: Koin,
-    private val subtitleTracksProvider: (MediampPlayer) -> TrackGroup<SubtitleTrack>? = { it.subtitleTracks },
     private val fallbackSelector: (suspend (List<SubtitleTrack>, SubtitleTrack?) -> SubtitleTrack?)? = null,
+    private val subtitleTracksProvider: (MediampPlayer) -> TrackGroup<SubtitleTrack>? = { it.subtitleTracks },
 ) : PlayerExtension("RememberSubtitlePreference") {
     private val episodePreferencesRepository: EpisodePreferencesRepository by koin.inject()
 
