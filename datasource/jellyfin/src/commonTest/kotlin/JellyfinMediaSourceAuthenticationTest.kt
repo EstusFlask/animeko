@@ -637,6 +637,17 @@ class JellyfinMediaSourceAuthenticationTest {
                         }
                     }
 
+                    "/Items/episode-1/PlaybackInfo" -> respondJson(
+                        """
+                        {"MediaSources":[{
+                            "Id":"version-2",
+                            "DirectStreamUrl":"/Videos/episode-1/stream?static=true&MediaSourceId=version-2",
+                            "AddApiKeyToDirectStreamUrl":true,
+                            "MediaStreams":[{"Title":"SC","Language":"chi","Type":"Subtitle","Codec":"vtt",
+                                "Index":4,"IsExternal":true,"IsTextSubtitleStream":true}]
+                        }]}
+                        """.trimIndent(),
+                    )
                     else -> error("Unexpected request: ${request.url}")
                 }
             },
@@ -645,17 +656,22 @@ class JellyfinMediaSourceAuthenticationTest {
         val pagedSource = assertIs<PagedSource<MediaMatch>>(source.fetch(testRequest()))
         val results = assertNotNull(pagedSource.nextPageOrNull())
         val media = results.single().media
-        val download = assertIs<ResourceLocation.HttpStreamingFile>(media.download)
+        val video = assertNotNull(source.resolveApiVideo(media))
 
         assertEquals(
-            "$TEST_BASE_URL/Videos/episode-1/stream?static=true&MediaSourceId=episode-1&api_key=emby-key",
-            download.uri,
+            "$TEST_BASE_URL/Videos/episode-1/stream?static=true&MediaSourceId=version-2&api_key=emby-key",
+            video.m3u8Url,
         )
         assertEquals(
             "$TEST_BASE_URL/Videos/episode-1/episode-1/Subtitles/2/0/Stream.srt?api_key=emby-key",
             media.extraFiles.subtitles.single().uri,
         )
         assertEquals("application/x-subrip", media.extraFiles.subtitles.single().mimeType)
+        val playbackSubtitle = assertNotNull(video.extraFiles).subtitles.single()
+        assertEquals(
+            "$TEST_BASE_URL/Videos/episode-1/version-2/Subtitles/4/0/Stream.srt?api_key=emby-key",
+            playbackSubtitle.uri,
+        )
     }
 
     private fun passwordConfig() = MediaSourceConfig(
