@@ -548,7 +548,7 @@ abstract class BaseJellyfinMediaSource(
                 val rawCodec = stream.Codec.orEmpty().lowercase()
                 val (requestFormat, mimeType) = when (rawCodec) {
                     "ass", "ssa" -> rawCodec to "text/x-ssa"
-                    "", "srt", "subrip" -> rawCodec to "application/x-subrip"
+                    "", "srt", "subrip" -> "srt" to "application/x-subrip"
                     // 将 vtt/webvtt 请求为 srt，避免服务端 VttWriter 附加的 region/line 定位信息导致 mpv 无法渲染
                     "vtt", "webvtt" -> "srt" to "application/x-subrip"
                     else -> rawCodec to "application/octet-stream"
