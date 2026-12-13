@@ -24,6 +24,7 @@ interface ISwiftBridge {
     /** 提供当前所选原生文本字幕，capture 为 true 时文本由应用字幕层显示。 */
     fun setPlayerSubtitleCapture(view: UIView, capture: Boolean, onText: (String) -> Unit)
     fun setPlayerSubtitleDelay(view: UIView, delayMillis: Long)
+    fun setPlayerPictureInPicture(view: UIView, active: Boolean)
 
     val UIViewController.navigationController: UINavigationController?
 

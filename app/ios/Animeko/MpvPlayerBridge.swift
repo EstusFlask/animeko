@@ -31,16 +31,6 @@ final class MpvPlayerBridge: NSObject, ISwiftMpvPlayer {
                   reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else { return }
             self?.pause()
         })
-        observers.append(NotificationCenter.default.addObserver(
-            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            self?.player.setVideoOutputSuspended(true)
-        })
-        observers.append(NotificationCenter.default.addObserver(
-            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            self?.player.setVideoOutputSuspended(false)
-        })
     }
 
     func open(uri: String, headers: [String: String], playWhenReady: Bool) {

@@ -62,7 +62,7 @@ class EmbyMediaSource(
     config: MediaSourceConfig,
     client: ScopedHttpClient,
     instanceId: String = ID,
-    private val avkitPlayback: suspend () -> Boolean = { false },
+    private val avkitPlayback: Boolean = false,
 ) : BaseJellyfinMediaSource(client), ApiVideoResolver {
     companion object {
         const val ID = "emby"
@@ -135,7 +135,7 @@ class EmbyMediaSource(
         )
     }
 
-    class Factory(private val avkitPlayback: suspend () -> Boolean = { false }) : MediaSourceFactory {
+    class Factory : MediaSourceFactory {
         override val factoryId: FactoryId get() = FactoryId(ID)
 
         override val parameters: MediaSourceParameters = Parameters.build()
@@ -146,7 +146,7 @@ class EmbyMediaSource(
             config: MediaSourceConfig,
             client: ScopedHttpClient
         ): MediaSource = EmbyMediaSource(
-            config, client, instanceId = mediaSourceId, avkitPlayback = avkitPlayback,
+            config, client, instanceId = mediaSourceId,
         )
     }
 
@@ -338,7 +338,7 @@ class EmbyMediaSource(
     }
 
     override suspend fun resolveApiVideo(media: Media): WebVideo? {
-        return resolveVideo(media, avkitPlayback())
+        return resolveVideo(media, avkitPlayback)
     }
 
     override suspend fun resolveApiVideoForDownload(media: Media): WebVideo? = resolveVideo(media, avkitPlayback = false)
@@ -370,7 +370,7 @@ class EmbyMediaSource(
                             HttpStatusCode.MethodNotAllowed, HttpStatusCode.UnsupportedMediaType,
                         )
                     ) throw e
-                    return resolveVideo(media, avkitPlayback = false)
+                    authorizedGetJson(endpoint)
                 }
             } else authorizedGetJson(endpoint)
             playbackJson.decodeFromJsonElement<EmbyPlaybackInfo>(info)
@@ -378,11 +378,10 @@ class EmbyMediaSource(
             if (e.response.status != HttpStatusCode.NotFound && e.response.status != HttpStatusCode.MethodNotAllowed) throw e
             EmbyPlaybackInfo()
         }
-        val avkitDirectSource = playback.MediaSources.firstOrNull { avkitPlayback && it.SupportsDirectPlay }
         val hlsSource = playback.MediaSources.firstOrNull {
-            avkitPlayback && avkitDirectSource == null && it.SupportsTranscoding && !it.TranscodingUrl.isNullOrBlank()
+            avkitPlayback && !it.SupportsDirectPlay && it.SupportsTranscoding && !it.TranscodingUrl.isNullOrBlank()
         }
-        val source = avkitDirectSource ?: hlsSource ?: playback.MediaSources.firstOrNull { it.directPlayUrl != null }
+        val source = hlsSource ?: playback.MediaSources.firstOrNull { it.directPlayUrl != null }
             ?: playback.MediaSources.firstOrNull { !it.DirectStreamUrl.isNullOrBlank() }
             ?: playback.MediaSources.firstOrNull()
         val authorization = getAuthorization()
@@ -406,8 +405,7 @@ class EmbyMediaSource(
         val playSessionId = playback.PlaySessionId
         return WebVideo(
             resolvedUrl, headers,
-            preferOriginalFilePlayback = avkitDirectSource == null && hlsSource == null &&
-                    !url.encodedPath.endsWith(".m3u8", ignoreCase = true),
+            preferOriginalFilePlayback = !avkitPlayback && !url.encodedPath.endsWith(".m3u8", ignoreCase = true),
             onClose = if (hlsSource != null && !playSessionId.isNullOrBlank()) {
                 suspend {
                     try {

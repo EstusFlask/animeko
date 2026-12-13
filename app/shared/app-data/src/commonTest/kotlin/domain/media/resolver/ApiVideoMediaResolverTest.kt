@@ -9,6 +9,15 @@
 
 package me.him188.ani.app.domain.media.resolver
 
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.headersOf
+import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.IOException
@@ -26,6 +35,7 @@ import me.him188.ani.datasources.api.source.ConnectionStatus
 import me.him188.ani.datasources.api.source.MediaFetchRequest
 import me.him188.ani.datasources.api.source.MediaMatch
 import me.him188.ani.datasources.api.source.MediaSource
+import me.him188.ani.datasources.api.source.MediaSourceConfig
 import me.him188.ani.datasources.api.source.MediaSourceInfo
 import me.him188.ani.datasources.api.source.MediaSourceKind
 import me.him188.ani.datasources.api.source.MediaSourceLocation
@@ -33,6 +43,8 @@ import me.him188.ani.datasources.api.topic.EpisodeRange
 import me.him188.ani.datasources.api.topic.FileSize
 import me.him188.ani.datasources.api.topic.ResourceLocation
 import me.him188.ani.app.platform.IOS_ORIGINAL_FILE_PLAYBACK_OPTION
+import me.him188.ani.datasources.jellyfin.EmbyMediaSource
+import me.him188.ani.utils.ktor.asScopedHttpClient
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -40,6 +52,35 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ApiVideoMediaResolverTest {
+    @Test
+    fun `Emby factory resolves original media for iOS without requesting a transcode`() = runTest {
+        val client = HttpClient(MockEngine { request ->
+            assertEquals(HttpMethod.Get, request.method)
+            assertEquals("/Items/123/PlaybackInfo", request.url.encodedPath)
+            respond(
+                """{"MediaSources":[{"DirectStreamUrl":"/Videos/123/original.mkv?static=true",
+                    "SupportsTranscoding":true,"TranscodingUrl":"/Videos/123/master.m3u8"}]}""",
+                headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+            )
+        }) {
+            install(ContentNegotiation) { json() }
+        }
+        client.use {
+            val source = EmbyMediaSource.Factory().create(
+                "emby-test",
+                MediaSourceConfig(arguments = mapOf("baseUrl" to "https://emby.test", "userId" to "user", "apikey" to "key")),
+                client.asScopedHttpClient(),
+            )
+            val media = apiVideoMedia(source.mediaSourceId).copy(
+                download = ResourceLocation.WebVideo("https://emby.test", apiParameters = mapOf("itemId" to "123")),
+            )
+            val provider = resolverOf(source, preferNativeOriginalFiles = true).resolve(media, episode) as HttpStreamingMediaDataProvider
+            assertTrue(provider.uri.startsWith("https://emby.test/Videos/123/original.mkv?static=true"))
+            assertTrue(IOS_ORIGINAL_FILE_PLAYBACK_OPTION in provider.open(backgroundScope).options)
+            assertEquals(null, provider.onClose)
+        }
+    }
+
     @Test
     fun `download resolution through a resolver chain requests the original video`() = runTest {
         val source = FakeSource(

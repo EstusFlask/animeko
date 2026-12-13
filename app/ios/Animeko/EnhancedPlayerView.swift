@@ -8,6 +8,7 @@ final class EnhancedPlayerView: UIView {
     private var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
     private let player: AVPlayer
     private var subtitleCapture: PlayerSubtitleCapture?
+    private var pictureInPictureActive = false
 
     private var itemObservation: NSKeyValueObservation?
     private var notifications: [NSObjectProtocol] = []
@@ -42,11 +43,12 @@ final class EnhancedPlayerView: UIView {
                   changedItem === self.item else { return }
             self.checkSubtitles()
         })
-        notifications.append(center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.removeSurface()
+        notifications.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.metalView?.isPaused = true
         })
         notifications.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.createSurface()
+            guard let self else { return }
+            self.metalView?.isPaused = self.mode == 0
         })
     }
 
@@ -55,11 +57,16 @@ final class EnhancedPlayerView: UIView {
     func setSubtitleCapture(_ enabled: Bool, onText: @escaping (String) -> Void) {
         guard !closed else { return }
         if subtitleCapture == nil { subtitleCapture = PlayerSubtitleCapture(player: player) }
-        subtitleCapture?.update(enabled: enabled, onText: onText)
+        subtitleCapture?.update(enabled: enabled, preferNative: pictureInPictureActive, onText: onText)
     }
 
     func setSubtitleDelay(_ delay: Double) {
         subtitleCapture?.setDelay(delay)
+    }
+
+    func setPictureInPicture(_ active: Bool) {
+        pictureInPictureActive = active
+        subtitleCapture?.setPreferNative(active)
     }
 
     override func layoutSubviews() {
@@ -73,11 +80,16 @@ final class EnhancedPlayerView: UIView {
         itemTask?.cancel()
         itemTask = nil
         subtitleGroup = nil
-        removeSurface()
+        // Removing the surface also removes its last presented drawable.
+        metalView?.isPaused = true
+        metalView?.delegate = nil
+        metalView?.removeFromSuperview()
+        metalView = nil
         if let output, let item { item.remove(output) }
         output = nil
         item = nil
         renderer?.output = nil
+        renderer?.clearFrame()
     }
 
     private func attachItem() {
@@ -183,8 +195,7 @@ final class EnhancedPlayerView: UIView {
     }
 
     private func createSurface() {
-        guard output != nil, metalView == nil, UIApplication.shared.applicationState == .active,
-              let renderer, let device = MTLCreateSystemDefaultDevice() else { return }
+        guard let renderer, let device = MTLCreateSystemDefaultDevice() else { return }
         let view = MTKView(frame: bounds, device: device)
         view.framebufferOnly = true
         view.isOpaque = false
@@ -194,17 +205,9 @@ final class EnhancedPlayerView: UIView {
         view.preferredFramesPerSecond = 60
         view.delegate = renderer
         view.isUserInteractionEnabled = false
+        view.isPaused = UIApplication.shared.applicationState == .background
         metalView = view
-        insertSubview(view, at: 0)
-    }
-
-    private func removeSurface() {
-        // Remove the last enhanced drawable so the native layer can present while Metal is inactive.
-        metalView?.isPaused = true
-        metalView?.delegate = nil
-        metalView?.removeFromSuperview()
-        metalView = nil
-        renderer?.clearFrame()
+        addSubview(view)
     }
 
     private func stopEnhancement() {
@@ -250,6 +253,7 @@ private final class PlayerSubtitleCapture: NSObject, AVPlayerItemLegibleOutputPu
     private var onText: ((String) -> Void)?
     private var text = ""
     private var enabled = false
+    private var preferNative = false
     private var hasTextSamples = false
     private var delaySeconds = 0.0
     private var samples: [(time: Double, text: String)] = []
@@ -276,10 +280,15 @@ private final class PlayerSubtitleCapture: NSObject, AVPlayerItemLegibleOutputPu
         }
     }
 
-    func update(enabled: Bool, onText: @escaping (String) -> Void) {
+    func update(enabled: Bool, preferNative: Bool, onText: @escaping (String) -> Void) {
         self.onText = onText
         self.enabled = enabled
-        output?.suppressesPlayerRendering = enabled && hasTextSamples
+        setPreferNative(preferNative)
+    }
+
+    func setPreferNative(_ preferNative: Bool) {
+        self.preferNative = preferNative
+        output?.suppressesPlayerRendering = enabled && !preferNative && hasTextSamples
         displayCurrentText()
     }
 
@@ -293,7 +302,7 @@ private final class PlayerSubtitleCapture: NSObject, AVPlayerItemLegibleOutputPu
     private func displayCurrentText() {
         let position = player.currentTime().seconds - delaySeconds
         text = samples.last(where: { $0.time <= position })?.text ?? ""
-        onText?(enabled ? text : "")
+        onText?(enabled && !preferNative ? text : "")
     }
 
     private func attach() {
@@ -324,7 +333,7 @@ private final class PlayerSubtitleCapture: NSObject, AVPlayerItemLegibleOutputPu
         samples.append((timestamp, sampleText))
         samples.sort { $0.time < $1.time }
         if !sampleText.isEmpty { hasTextSamples = true }
-        output.suppressesPlayerRendering = enabled && hasTextSamples
+        output.suppressesPlayerRendering = enabled && !preferNative && hasTextSamples
         displayCurrentText()
     }
 

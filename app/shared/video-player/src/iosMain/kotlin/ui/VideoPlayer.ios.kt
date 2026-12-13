@@ -43,7 +43,6 @@ import org.openani.mediamp.MediampPlayer
 import org.openani.mediamp.features.AspectRatioMode
 import org.openani.mediamp.features.VideoAspectRatio
 import org.openani.mediamp.features.subtitleTracks
-import platform.AVFoundation.AVPlayerLayer
 import platform.UIKit.NSLayoutConstraint
 
 /**
@@ -128,7 +127,7 @@ actual fun VideoPlayer(
                         subtitleOverlay.bottomAnchor.constraintEqualToAnchor(view.bottomAnchor, 0.0),
                     ),
                 )
-                IosVideoLayerRegistry.register(player, view.layer as AVPlayerLayer)
+                IosVideoLayerRegistry.register(player, view)
                 view
             },
             modifier = modifier,
@@ -149,7 +148,7 @@ actual fun VideoPlayer(
                 view.bringSubviewToFront(subtitleOverlay)
             },
             onRelease = { view ->
-                IosVideoLayerRegistry.unregister(player)
+                IosVideoLayerRegistry.unregister(player, view)
                 SwiftBridge.releaseEnhancedPlayerView(view)
             },
         )
