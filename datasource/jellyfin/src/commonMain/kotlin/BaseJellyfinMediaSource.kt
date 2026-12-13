@@ -965,7 +965,7 @@ private class SearchResponse(
 
 @Serializable
 @Suppress("PropertyName")
-private data class MediaStream(
+internal data class MediaStream(
     val Title: String? = null,
     val DisplayTitle: String? = null,
     val Language: String? = null,
