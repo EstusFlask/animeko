@@ -26,6 +26,7 @@ data class SubtitleAppearance(val fontScale: Float = 1f, val style: SubtitleStyl
 val LocalSubtitleAppearance = compositionLocalOf { SubtitleAppearance() }
 val LocalSubtitleTextConversion = compositionLocalOf { SubtitleTextConversion.ORIGINAL }
 val LocalSubtitleDelayMillis = compositionLocalOf { 0L }
+val LocalSelectedExternalSubtitle = compositionLocalOf<ExternalSubtitle?> { null }
 
 /** 系统安全区及播放器控制栏分别在视频边缘占用的空间，单位为逻辑像素。 */
 internal data class SubtitleSafeArea(

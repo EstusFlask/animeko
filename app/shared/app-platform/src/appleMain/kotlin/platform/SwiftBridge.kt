@@ -10,6 +10,7 @@
 package me.him188.ani.app.platform
 
 import platform.AVFoundation.AVPlayer
+import platform.Foundation.NSData
 import platform.UIKit.UINavigationController
 import platform.UIKit.UIView
 import platform.UIKit.UIViewController
@@ -24,6 +25,7 @@ interface ISwiftBridge {
     /** 提供当前所选原生文本字幕，capture 为 true 时文本由应用字幕层显示。 */
     fun setPlayerSubtitleCapture(view: UIView, capture: Boolean, onText: (String) -> Unit)
     fun setPlayerSubtitleDelay(view: UIView, delayMillis: Long)
+    fun setPlayerPictureInPicture(view: UIView, active: Boolean)
 
     val UIViewController.navigationController: UINavigationController?
 
@@ -35,6 +37,10 @@ interface ISwiftBridge {
 
 interface ISwiftMpvPlayer : MpvPlayback {
     val view: UIView
+    fun setPictureInPictureAutomatic(enabled: Boolean)
+    fun enterPictureInPicture()
+    fun exitPictureInPicture()
+    fun setPictureInPictureSubtitle(contents: NSData?, fileExtension: String)
     /** 提供所选文本轨道的对白。应用接管排版时隐藏 mpv 的文字层。 */
     fun readSubtitleText(capture: Boolean): String
 }
