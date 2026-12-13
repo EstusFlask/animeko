@@ -96,6 +96,10 @@ class SwiftBridgeImpl : ISwiftBridge {
         (view as? EnhancedPlayerView)?.setSubtitleDelay(Double(delayMillis) / 1000)
     }
 
+    func setPlayerPictureInPicture(view: UIView, active: Bool) {
+        (view as? EnhancedPlayerView)?.setPictureInPicture(active)
+    }
+
 	func navigationController(_ receiver: UIViewController) -> UINavigationController? {
 		return receiver.navigationController
 	}

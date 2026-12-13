@@ -26,9 +26,11 @@ interface MpvPlayback {
     fun selectSubtitleTrack(id: Int)
     fun setSubtitleDelay(delayMillis: Long)
     fun addSubtitle(uri: String): Boolean
+    fun selectSubtitleForSampling(id: Int): Boolean = false
+    fun readSubtitleSample(id: Int): String = ""
 }
 
-data class MpvTrack(val id: Int, val name: String)
+data class MpvTrack(val id: Int, val name: String, val language: String? = null)
 
 /** status: idle=0, opening=1, ready=2, ended=3, error=4. Unknown duration is zero. */
 data class MpvPlaybackSnapshot(
@@ -46,4 +48,7 @@ data class MpvPlaybackSnapshot(
     val subtitleTracks: List<MpvTrack>,
     val selectedAudioTrack: Int,
     val selectedSubtitleTrack: Int,
+    val supportsPictureInPicture: Boolean = false,
+    val isPictureInPicturePossible: Boolean = false,
+    val isInPictureInPicture: Boolean = false,
 )

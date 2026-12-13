@@ -22,13 +22,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import me.him188.ani.app.platform.ISwiftMpvPlayer
+import me.him188.ani.app.platform.SwiftBridge
 import me.him188.ani.app.videoplayer.player.AniAVKitMediampPlayer
 import me.him188.ani.app.videoplayer.player.AniIosMediampPlayer
+import me.him188.ani.app.videoplayer.player.AniMpvMediampPlayer
 import me.him188.ani.app.videoplayer.ui.IosVideoLayerRegistry
-import me.him188.ani.app.videoplayer.ui.findIosVideoLayer
 import org.openani.mediamp.MediampPlayer
 import platform.AVFoundation.AVPlayerLayer
 import platform.AVKit.AVPictureInPictureController
@@ -37,32 +43,47 @@ import platform.Foundation.NSKeyValueObservingOptionInitial
 import platform.Foundation.NSKeyValueObservingOptionNew
 import platform.Foundation.NSKeyValueObservingOptions
 import platform.Foundation.NSKeyValueObservingProtocol
+import platform.Foundation.NSError
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.addObserver
 import platform.Foundation.removeObserver
 import platform.UIKit.UIApplicationDidBecomeActiveNotification
+import platform.UIKit.UIView
 import platform.darwin.NSObject
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 
 @Composable
+@OptIn(ExperimentalForeignApi::class)
 actual fun rememberPictureInPictureController(player: MediampPlayer): PictureInPictureController {
     if (player is AniIosMediampPlayer) {
         val active by player.currentPlayer.collectAsState()
         return rememberPictureInPictureController(active)
+    }
+    if (player is AniMpvMediampPlayer) {
+        val supportsPictureInPicture by remember(player) {
+            player.nativeSnapshot.map { it?.supportsPictureInPicture == true }.distinctUntilChanged()
+        }.collectAsState(false)
+        if (!supportsPictureInPicture) return NoOpPictureInPictureController
+        val controller = remember(player) { MpvPictureInPictureController(player, player.impl as ISwiftMpvPlayer) }
+        DisposableEffect(controller) {
+            onDispose(controller::dispose)
+        }
+        return controller
     }
     // AVKit 在不支持 PiP 的设备上初始化控制器会返回 nil.
     if (!remember { AVPictureInPictureController.isPictureInPictureSupported() }) {
         return NoOpPictureInPictureController
     }
 
-    // layer 由 VideoPlayer 的 UIKitView factory 异步创建, 通过版本号感知
+    // 视频视图由 UIKitView factory 创建，版本号通知控制器绑定当前视图。
     val version by IosVideoLayerRegistry.version.collectAsState()
-    val layer = remember(player, version) { player.findIosVideoLayer() }
+    val view = remember(player, version) { IosVideoLayerRegistry.find(player) }
     val avPlayer = player as? AniAVKitMediampPlayer
-    val controller = remember(player, layer) {
-        if (layer != null && avPlayer != null) {
-            IosPictureInPictureController(layer, avPlayer)
+    val controller = remember(player, view) {
+        val layer = view?.layer as? AVPlayerLayer
+        if (view != null && layer != null && avPlayer != null) {
+            IosPictureInPictureController(layer, view, avPlayer)
         } else {
             NoOpPictureInPictureController
         }
@@ -71,6 +92,31 @@ actual fun rememberPictureInPictureController(player: MediampPlayer): PictureInP
         onDispose { (controller as? IosPictureInPictureController)?.dispose() }
     }
     return controller
+}
+
+private class MpvPictureInPictureController(
+    player: AniMpvMediampPlayer,
+    private val native: ISwiftMpvPlayer,
+) : PictureInPictureController {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    override val isSupported = true
+    override val isInPictureInPicture = player.nativeSnapshot.map { it?.isInPictureInPicture == true }
+        .stateIn(scope, SharingStarted.Eagerly, false)
+    override val isPictureInPicturePossible = player.nativeSnapshot.map { it?.isPictureInPicturePossible == true }
+        .stateIn(scope, SharingStarted.Eagerly, false)
+
+    override fun updatePolicy(autoEnterEnabled: Boolean, aspectWidth: Int?, aspectHeight: Int?) {
+        native.setPictureInPictureAutomatic(autoEnterEnabled)
+    }
+
+    override fun enterPictureInPicture() = native.enterPictureInPicture()
+    override fun exitPictureInPicture() = native.exitPictureInPicture()
+
+    fun dispose() {
+        native.setPictureInPictureAutomatic(false)
+        native.exitPictureInPicture()
+        scope.cancel()
+    }
 }
 
 /**
@@ -84,6 +130,7 @@ actual fun rememberPictureInPictureController(player: MediampPlayer): PictureInP
 @OptIn(BetaInteropApi::class, ExperimentalForeignApi::class)
 private class IosPictureInPictureController(
     layer: AVPlayerLayer,
+    private val view: UIView,
     private val player: AniAVKitMediampPlayer,
 ) : PictureInPictureController {
     override val isSupported: Boolean get() = true
@@ -97,6 +144,7 @@ private class IosPictureInPictureController(
     // AVPictureInPictureController.delegate 是 weak 引用, 必须由本类强持有
     private val delegate = Delegate(
         onIsInChanged = { value -> _isInPictureInPicture.value = value },
+        onNativeSubtitlesRequired = { active -> SwiftBridge.setPlayerPictureInPicture(view, active) },
     )
 
     private val pipController = AVPictureInPictureController(playerLayer = layer).apply {
@@ -165,6 +213,7 @@ private class IosPictureInPictureController(
         NSNotificationCenter.defaultCenter.removeObserver(foregroundObserver)
         pipController.removeObserver(possibleObserver, KEY_IS_PICTURE_IN_PICTURE_POSSIBLE)
         pipController.delegate = null
+        SwiftBridge.setPlayerPictureInPicture(view, active = false)
     }
 
     private companion object {
@@ -178,7 +227,14 @@ private class IosPictureInPictureController(
  */
 private class Delegate(
     val onIsInChanged: (Boolean) -> Unit,
+    val onNativeSubtitlesRequired: (Boolean) -> Unit,
 ) : NSObject(), AVPictureInPictureControllerDelegateProtocol {
+    override fun pictureInPictureControllerWillStartPictureInPicture(
+        pictureInPictureController: AVPictureInPictureController,
+    ) {
+        onNativeSubtitlesRequired(true)
+    }
+
     override fun pictureInPictureControllerDidStartPictureInPicture(
         pictureInPictureController: AVPictureInPictureController,
     ) {
@@ -188,7 +244,15 @@ private class Delegate(
     override fun pictureInPictureControllerDidStopPictureInPicture(
         pictureInPictureController: AVPictureInPictureController,
     ) {
+        onNativeSubtitlesRequired(false)
         onIsInChanged(false)
+    }
+
+    override fun pictureInPictureController(
+        pictureInPictureController: AVPictureInPictureController,
+        failedToStartPictureInPictureWithError: NSError,
+    ) {
+        onNativeSubtitlesRequired(false)
     }
 
     override fun pictureInPictureController(
