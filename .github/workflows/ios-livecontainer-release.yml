@@ -87,7 +87,7 @@ jobs:
           printf 'Application source: [%s](https://github.com/%s/commit/%s)\n' \
             "$short" "$GITHUB_REPOSITORY" "$commit" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Download and verify JBR 21
+      - name: Download and verify the build JBR
         run: |
           set -euo pipefail
           case "$RUNNER_ARCH" in
@@ -95,7 +95,12 @@ jobs:
             ARM64) jbr_arch=aarch64 ;;
             *) echo "Unsupported runner architecture: $RUNNER_ARCH" >&2; exit 1 ;;
           esac
-          jbr_url="https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-osx-$jbr_arch-b1163.116.tar.gz"
+          if grep -q '^kotlin = "2\.4\.' gradle/libs.versions.toml; then
+            jbr_archive="jbrsdk_jcef-21.0.11-osx-$jbr_arch-b1163.116.tar.gz"
+          else
+            jbr_archive="jbrsdk_jcef-25.0.5.1-osx-$jbr_arch-b635.117.tar.gz"
+          fi
+          jbr_url="https://cache-redirector.jetbrains.com/intellij-jbr/$jbr_archive"
           curl --fail --location --retry 3 "$jbr_url" -o "$RUNNER_TEMP/jbr.tar.gz"
           curl --fail --location --retry 3 "$jbr_url.checksum" -o "$RUNNER_TEMP/jbr.checksum"
           expected=$(awk '{print $1}' "$RUNNER_TEMP/jbr.checksum")
@@ -190,24 +195,41 @@ jobs:
             --output "$RUNNER_TEMP/onnxruntime-ios" --github-env "$GITHUB_ENV"
 
       - name: Prepare the verified sample-buffer mpv build
-        if: ${{ inputs.mpv_probe_run != '' }}
-        timeout-minutes: 5
+        if: ${{ inputs.mpv_probe_run != '' || hashFiles('.github/scripts/build-ios-sample-buffer-mpv.sh') != '' }}
+        timeout-minutes: 55
         env:
           GH_TOKEN: ${{ github.token }}
           MPV_PROBE_RUN: ${{ inputs.mpv_probe_run }}
         run: |
           set -euo pipefail
-          [[ "$MPV_PROBE_RUN" =~ ^[1-9][0-9]*$ ]]
-          probe_match=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MPV_PROBE_RUN" \
-            --jq '.status == "completed" and .conclusion == "success" and .head_branch == "codex/ipad-mpv-pip-check" and .path == ".github/workflows/ios-mpv-probe.yml"')
-          test "$probe_match" = true
           mpv_package=app/ios/Frameworks/MPVKit
+          mpv_archive_dir="$RUNNER_TEMP/mpv-probe"
+          mpv_archive="$mpv_archive_dir/Libmpv.xcframework.zip"
+          if [[ -n "$MPV_PROBE_RUN" ]]; then
+            [[ "$MPV_PROBE_RUN" =~ ^[1-9][0-9]*$ ]]
+            probe_match=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MPV_PROBE_RUN" \
+              --jq '.status == "completed" and .conclusion == "success" and .head_branch == "codex/ipad-mpv-pip-check" and .path == ".github/workflows/ios-mpv-probe.yml"')
+            test "$probe_match" = true
+            gh run download "$MPV_PROBE_RUN" --repo "$GITHUB_REPOSITORY" \
+              --name mpv-041-sample-buffer-xcframework --dir "$mpv_archive_dir"
+          elif gh run download 49015410048 --repo "$GITHUB_REPOSITORY" \
+              --name mpv-041-sample-buffer-xcframework --dir "$mpv_archive_dir"; then
+            printf '%s  %s\n' 68fe8b9a7604a9443158c69f0fb3d76ffbb716514d1780b0ae0159dfc29cdac2 "$mpv_archive" | shasum -a 256 -c
+            MPV_PROBE_RUN=49015410048
+          else
+            build_dir="$RUNNER_TEMP/mpv-source"
+            bash .github/scripts/build-ios-sample-buffer-mpv.sh "$build_dir"
+            mpv_archive="$build_dir/dist/release/Libmpv.xcframework.zip"
+          fi
+
           git clone --depth 1 --branch 1.0.0 https://github.com/mpvkit/MPVKit.git "$mpv_package"
           test "$(git -C "$mpv_package" rev-parse HEAD)" = 288527dffbc6d3e63cce147fc7b520c64a791603
-          gh run download "$MPV_PROBE_RUN" --repo "$GITHUB_REPOSITORY" \
-            --name mpv-041-sample-buffer-xcframework --dir "$RUNNER_TEMP/mpv-probe"
-          unzip -q "$RUNNER_TEMP/mpv-probe/Libmpv.xcframework.zip" -d "$mpv_package"
-          bash "$RUNNER_TEMP/verify-arm64.sh" "$mpv_package/Libmpv.xcframework/ios-arm64/Libmpv.framework/Libmpv"
+          unzip -q "$mpv_archive" -d "$mpv_package"
+          libmpv="$mpv_package/Libmpv.xcframework/ios-arm64/Libmpv.framework/Libmpv"
+          bash "$RUNNER_TEMP/verify-arm64.sh" "$libmpv"
+          strings "$libmpv" > "$RUNNER_TEMP/libmpv-strings.txt"
+          grep -Fx composite-osd "$RUNNER_TEMP/libmpv-strings.txt"
+          grep -Fx display-immediately "$RUNNER_TEMP/libmpv-strings.txt"
           python3 - <<'PY'
           import re
           from pathlib import Path
@@ -225,8 +247,12 @@ jobs:
           assert count == 1
           project.write_text(source)
           PY
-          printf 'Sample-buffer mpv: [probe %s](https://github.com/%s/actions/runs/%s)\n' \
-            "$MPV_PROBE_RUN" "$GITHUB_REPOSITORY" "$MPV_PROBE_RUN" >> "$GITHUB_STEP_SUMMARY"
+          if [[ -n "$MPV_PROBE_RUN" ]]; then
+            printf 'Sample-buffer mpv: [probe %s](https://github.com/%s/actions/runs/%s)\n' \
+              "$MPV_PROBE_RUN" "$GITHUB_REPOSITORY" "$MPV_PROBE_RUN" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Sample-buffer mpv: built from pinned mpv 0.41.0 and MPVKit 1.0.0' >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Prepare iOS framework and CocoaPods - upstream tasks
         timeout-minutes: 30

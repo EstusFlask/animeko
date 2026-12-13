@@ -55,12 +55,12 @@ uv run --with pyyaml python .github/workflows/test_qa_review.py
 ## iOS Release 与 LiveContainer 源
 
 `main` 是默认分支，保存上游代码、功能修改及其测试，Workflow 与发行配置使用上游版本。
-`codex/ci-cd` 基于 `main` 保存 fork 的 Runner、依赖准备、验证脚本和发行配置。
-功能与上游 PR 从 `main` 或专用功能分支整理；构建分支通过合并 `main` 接收功能更新，CI 分支的发行提交不合回 `main`。
+`codex/ci-cd` 保存 fork 的 Runner、依赖准备、验证脚本和发行配置。
+构建分支只从 `main` 选择本次构建需要的应用提交，并直接同步 `upstream/main`。
 
 ```shell
 git switch codex/ci-cd
-git merge main
+git cherry-pick <应用提交>
 git push origin codex/ci-cd
 ```
 
@@ -76,6 +76,9 @@ git push origin refs/tags/fork-ios/20261128-1
 
 `fork-ios/**` 标签构建成功后发布 Release，并更新 LiveContainer 源。
 `fork-ci-bench/**` 标签针对同一个提交运行 macOS Intel 桌面构建及 Intel、ARM64 两个 Release IPA 构建，仅上传产物和诊断。
+原文件画中画使用带 AVFoundation 视频输出的 Libmpv。构建验证探针归档的 SHA-256，
+归档不可用时从固定版本的 mpv、MPVKit 和 FFmpeg 构建，再验证 ARM64 和视频输出选项。
+
 两个 iOS 任务使用 macOS 15 托管 runner，ARM64 任务在 7 GB runner 上使用 6 GB 的 Release 链接 JVM 堆上限。
 `fork-ci-bench/ios-arm64/**` 标签只运行 ARM64 的 IPA 构建，用于单独验证该 runner。
 手工编辑、删除或发布 IPA Release 后，可在 CI 分支上推送唯一的 `fork-source/**` 标签来重建源。

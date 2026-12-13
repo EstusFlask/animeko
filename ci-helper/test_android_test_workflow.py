@@ -14,13 +14,14 @@ class AndroidTestWorkflowTest(unittest.TestCase):
                 if not job.get("name", "").startswith("Build (") or job.get("runs-on") != ["ubuntu-24.04"]:
                     continue
                 commands = [step.get("run", "") for step in job["steps"]]
-                builds = [cmd for cmd in commands if "./gradlew " in cmd]
+                builds = [cmd for cmd in commands if "./gradlew " in cmd and "-Dorg.gradle.jvmargs=" in cmd]
                 self.assertTrue(builds)
                 for command in builds:
                     with self.subTest(workflow=name, command=command.split('"')[0]):
                         heaps = re.findall(r"-Xmx(\d+)g", command)
-                        self.assertGreaterEqual(len(heaps), 2)
-                        self.assertLessEqual(sum(map(int, heaps[:2])), 8)
+                        self.assertEqual(len(heaps), 1)
+                        self.assertLessEqual(int(heaps[0]), 8)
+                        self.assertIn("-Pkotlin.compiler.execution.strategy=in-process", command)
                         self.assertIn("--max-workers=2", command)
 
     def test_hosted_device_jobs_reserve_memory_and_build_the_emulator_abi(self):
