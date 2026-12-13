@@ -971,9 +971,9 @@ internal data class MediaStream(
     val Language: String? = null,
     val Type: String,
     val Codec: String? = null,
-    val Index: Int,
-    val IsExternal: Boolean,
-    val IsTextSubtitleStream: Boolean,
+    val Index: Int = -1,
+    val IsExternal: Boolean = false,
+    val IsTextSubtitleStream: Boolean = false,
 )
 
 @Serializable
