@@ -2,7 +2,7 @@
 
 `build.yml` 和 `release.yml` 由 `src.main.kts` 生成而来。详情参考 <https://typesafegithub.github.io/github-workflows-kt/>。
 
-`Build` 对 `main`、`release/**`、`emby-fix2`、`codex/opensubtitles-local-subtitles` 和 `codex/ci-cd` 的代码推送自动运行，
+`Build` 对 `release/**` 和 `codex/ci-cd` 的代码推送自动运行，
 也支持手动选择分支运行。Windows 的 x64、ARM64 产物由 `createReleaseDistributable` 生成，属于 Release 便携包；
 Android 的普通分支检查产物为 Debug APK。打包、测试检查和产物验证是不同步骤，上传产物不代表整个工作流通过。
 
