@@ -6,10 +6,7 @@ name: 'Build'
 on:
   push:
     branches:
-    - 'main'
     - 'release/**'
-    - 'emby-fix2'
-    - 'codex/opensubtitles-local-subtitles'
     - 'codex/ci-cd'
     paths-ignore:
     - '**/*.md'
@@ -96,22 +93,22 @@ jobs:
       name: 'Get JBR (Windows)'
       env:
         RUNNER_TOOL_CACHE: '${{ runner.tool_cache }}'
-        JBR_URL: 'https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-windows-x64-b1163.116.tar.gz'
-        JBR_CHECKSUM_URL: 'https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-windows-x64-b1163.116.tar.gz.checksum'
+        JBR_URL: 'https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-25.0.5.1-windows-x64-b635.117.tar.gz'
+        JBR_CHECKSUM_URL: 'https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-25.0.5.1-windows-x64-b635.117.tar.gz.checksum'
       shell: 'cmd'
       run: 'python .github/workflows/download_jbr.py'
     - id: 'step-5'
-      name: 'Setup JBR 21 for Windows'
+      name: 'Setup JBR 25 for Windows'
       uses: 'gmitch215/setup-java@6d2c5e1f82f180ae79f799f0ed6e3e5efb4e664d'
       with:
-        java-version: '21'
+        java-version: '25'
         distribution: 'jdkfile'
         jdkFile: '${{ steps.step-4.outputs.jbrLocation }}'
       env:
         GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}'
     - id: 'step-6'
       name: 'Dump Local Properties'
-      run: 'echo "jvm.toolchain.version=21" >> local.properties'
+      run: 'echo "jvm.toolchain.version=25" >> local.properties'
     - id: 'step-7'
       name: 'Setup Gradle'
       uses: 'gradle/actions/setup-gradle@v3'
@@ -389,27 +386,27 @@ jobs:
       uses: 'android-actions/setup-android@v3'
       with:
         accept-android-sdk-licenses: 'true'
-        packages: 'platform-tools platforms;android-37.0 build-tools;36.0.0'
+        packages: 'platform-tools platforms;android-37.1 build-tools;36.0.0'
     - id: 'step-5'
       name: 'Get JBR (Windows)'
       env:
         RUNNER_TOOL_CACHE: '${{ runner.tool_cache }}'
-        JBR_URL: 'https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-windows-aarch64-b1163.116.tar.gz'
-        JBR_CHECKSUM_URL: 'https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-windows-aarch64-b1163.116.tar.gz.checksum'
+        JBR_URL: 'https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-25.0.5.1-windows-aarch64-b635.117.tar.gz'
+        JBR_CHECKSUM_URL: 'https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-25.0.5.1-windows-aarch64-b635.117.tar.gz.checksum'
       shell: 'cmd'
       run: 'python .github/workflows/download_jbr.py'
     - id: 'step-6'
-      name: 'Setup JBR 21 for Windows'
+      name: 'Setup JBR 25 for Windows'
       uses: 'gmitch215/setup-java@6d2c5e1f82f180ae79f799f0ed6e3e5efb4e664d'
       with:
-        java-version: '21'
+        java-version: '25'
         distribution: 'jdkfile'
         jdkFile: '${{ steps.step-5.outputs.jbrLocation }}'
       env:
         GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}'
     - id: 'step-7'
       name: 'Dump Local Properties'
-      run: 'echo "jvm.toolchain.version=21" >> local.properties'
+      run: 'echo "jvm.toolchain.version=25" >> local.properties'
     - id: 'step-8'
       name: 'Setup Gradle'
       uses: 'gradle/actions/setup-gradle@v3'
@@ -672,12 +669,12 @@ jobs:
         large-packages: 'false'
         tool-cache: 'false'
     - id: 'step-2'
-      name: 'Enable Swap'
+      name: 'Install earlyoom'
+      continue-on-error: true
       run: |-
-        sudo fallocate -l 10G /swapfile
-        sudo chmod 600 /swapfile
-        sudo mkswap /swapfile
-        sudo swapon /swapfile
+        sudo apt-get install -y earlyoom
+        echo 'EARLYOOM_ARGS="-m 4 -r 0"' | sudo tee /etc/default/earlyoom
+        sudo systemctl restart earlyoom
     - id: 'step-3'
       continue-on-error: true
       run: 'rm local.properties'
@@ -700,22 +697,22 @@ jobs:
       name: 'Get JBR (Windows)'
       env:
         RUNNER_TOOL_CACHE: '${{ runner.tool_cache }}'
-        JBR_URL: 'https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-linux-x64-b1163.116.tar.gz'
-        JBR_CHECKSUM_URL: 'https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-linux-x64-b1163.116.tar.gz.checksum'
+        JBR_URL: 'https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-25.0.5.1-linux-x64-b635.117.tar.gz'
+        JBR_CHECKSUM_URL: 'https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-25.0.5.1-linux-x64-b635.117.tar.gz.checksum'
       shell: 'bash'
       run: 'python .github/workflows/download_jbr.py'
     - id: 'step-7'
-      name: 'Setup JBR 21 for Ubuntu'
+      name: 'Setup JBR 25 for Ubuntu'
       uses: 'gmitch215/setup-java@6d2c5e1f82f180ae79f799f0ed6e3e5efb4e664d'
       with:
-        java-version: '21'
+        java-version: '25'
         distribution: 'jdkfile'
         jdkFile: '${{ steps.step-6.outputs.jbrLocation }}'
       env:
         GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}'
     - id: 'step-8'
       name: 'Dump Local Properties'
-      run: 'echo "jvm.toolchain.version=21" >> local.properties'
+      run: 'echo "jvm.toolchain.version=25" >> local.properties'
     - id: 'step-9'
       run: 'chmod -R 777 .'
     - id: 'step-10'
@@ -727,23 +724,23 @@ jobs:
       name: 'Clean and download dependencies (Attempt #1)'
       continue-on-error: true
       timeout-minutes: 180
-      run: 'python3 ci-helper/run-gradle-with-retry.py --scan "--stacktrace" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx4g -Dkotlin.daemon.jvm.options=-Xmx3g" "-Dkotlin.daemon.jvm.options=-Xmx3g" "--max-workers=2"'
+      run: 'python3 ci-helper/run-gradle-with-retry.py --scan "--stacktrace" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx8g" "-Pkotlin.compiler.execution.strategy=in-process" "--max-workers=2"'
     - id: 'step-12'
       name: 'Clean and download dependencies (Attempt #2)'
       continue-on-error: false
       timeout-minutes: 180
-      run: 'python3 ci-helper/run-gradle-with-retry.py --scan "--stacktrace" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx4g -Dkotlin.daemon.jvm.options=-Xmx3g" "-Dkotlin.daemon.jvm.options=-Xmx3g" "--max-workers=2"'
+      run: 'python3 ci-helper/run-gradle-with-retry.py --scan "--stacktrace" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx8g" "-Pkotlin.compiler.execution.strategy=in-process" "--max-workers=2"'
       if: '${{ steps.step-11.outcome == ''failure'' }}'
     - id: 'step-13'
       name: 'Update dev version name (Attempt #1)'
       continue-on-error: true
       timeout-minutes: 180
-      run: './gradlew updateDevVersionNameFromGit "--no-configuration-cache" "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx4g -Dkotlin.daemon.jvm.options=-Xmx3g" "-Dkotlin.daemon.jvm.options=-Xmx3g" "--max-workers=2"'
+      run: './gradlew updateDevVersionNameFromGit "--no-configuration-cache" "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx8g" "-Pkotlin.compiler.execution.strategy=in-process" "--max-workers=2"'
     - id: 'step-14'
       name: 'Update dev version name (Attempt #2)'
       continue-on-error: false
       timeout-minutes: 180
-      run: './gradlew updateDevVersionNameFromGit "--no-configuration-cache" "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx4g -Dkotlin.daemon.jvm.options=-Xmx3g" "-Dkotlin.daemon.jvm.options=-Xmx3g" "--max-workers=2"'
+      run: './gradlew updateDevVersionNameFromGit "--no-configuration-cache" "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx8g" "-Pkotlin.compiler.execution.strategy=in-process" "--max-workers=2"'
       if: '${{ steps.step-13.outcome == ''failure'' }}'
     - id: 'step-15'
       name: 'Prepare signing key'
@@ -793,45 +790,45 @@ jobs:
       name: 'Compile Kotlin (Attempt #1)'
       continue-on-error: true
       timeout-minutes: 180
-      run: './gradlew compileKotlin compileCommonMainKotlinMetadata compileJvmMainKotlinMetadata compileKotlinDesktop compileKotlinMetadata "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx4g -Dkotlin.daemon.jvm.options=-Xmx3g" "-Dkotlin.daemon.jvm.options=-Xmx3g" "--max-workers=2"'
+      run: './gradlew compileKotlin compileCommonMainKotlinMetadata compileJvmMainKotlinMetadata compileKotlinDesktop compileKotlinMetadata "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx8g" "-Pkotlin.compiler.execution.strategy=in-process" "--max-workers=2"'
     - id: 'step-18'
       name: 'Compile Kotlin (Attempt #2)'
       continue-on-error: false
       timeout-minutes: 180
-      run: './gradlew compileKotlin compileCommonMainKotlinMetadata compileJvmMainKotlinMetadata compileKotlinDesktop compileKotlinMetadata "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx4g -Dkotlin.daemon.jvm.options=-Xmx3g" "-Dkotlin.daemon.jvm.options=-Xmx3g" "--max-workers=2"'
+      run: './gradlew compileKotlin compileCommonMainKotlinMetadata compileJvmMainKotlinMetadata compileKotlinDesktop compileKotlinMetadata "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx8g" "-Pkotlin.compiler.execution.strategy=in-process" "--max-workers=2"'
       if: '${{ steps.step-17.outcome == ''failure'' }}'
     - id: 'step-19'
       name: 'Compile Kotlin Android (Attempt #1)'
       continue-on-error: true
       timeout-minutes: 180
-      run: './gradlew compileDefaultDebugKotlin compileDefaultReleaseKotlin "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx4g -Dkotlin.daemon.jvm.options=-Xmx3g" "-Dkotlin.daemon.jvm.options=-Xmx3g" "--max-workers=2"'
+      run: './gradlew compileDefaultDebugKotlin compileDefaultReleaseKotlin "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx8g" "-Pkotlin.compiler.execution.strategy=in-process" "--max-workers=2"'
     - id: 'step-20'
       name: 'Compile Kotlin Android (Attempt #2)'
       continue-on-error: false
       timeout-minutes: 180
-      run: './gradlew compileDefaultDebugKotlin compileDefaultReleaseKotlin "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx4g -Dkotlin.daemon.jvm.options=-Xmx3g" "-Dkotlin.daemon.jvm.options=-Xmx3g" "--max-workers=2"'
+      run: './gradlew compileDefaultDebugKotlin compileDefaultReleaseKotlin "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx8g" "-Pkotlin.compiler.execution.strategy=in-process" "--max-workers=2"'
       if: '${{ steps.step-19.outcome == ''failure'' }}'
     - id: 'step-21'
       name: 'Build Android Debug APKs (Attempt #1)'
       continue-on-error: true
       timeout-minutes: 180
-      run: './gradlew assembleDefaultDebug assembleTvDebug "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx4g -Dkotlin.daemon.jvm.options=-Xmx3g" "-Dkotlin.daemon.jvm.options=-Xmx3g" "--max-workers=2"'
+      run: './gradlew assembleDefaultDebug assembleTvDebug "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx8g" "-Pkotlin.compiler.execution.strategy=in-process" "--max-workers=2"'
     - id: 'step-22'
       name: 'Build Android Debug APKs (Attempt #2)'
       continue-on-error: false
       timeout-minutes: 180
-      run: './gradlew assembleDefaultDebug assembleTvDebug "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx4g -Dkotlin.daemon.jvm.options=-Xmx3g" "-Dkotlin.daemon.jvm.options=-Xmx3g" "--max-workers=2"'
+      run: './gradlew assembleDefaultDebug assembleTvDebug "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx8g" "-Pkotlin.compiler.execution.strategy=in-process" "--max-workers=2"'
       if: '${{ steps.step-21.outcome == ''failure'' }}'
     - id: 'step-23'
       name: 'Test Android TV (Attempt #1)'
       continue-on-error: true
       timeout-minutes: 180
-      run: './gradlew :app:shared:tv:testAndroidHostTest --tests ''me.him188.ani.tv.*'' :app:shared:ui-foundation-tv:testAndroidHostTest --tests ''me.him188.ani.tv.*'' :app:shared:ui-episode-tv:testAndroidHostTest --tests ''me.him188.ani.tv.*'' :app:shared:ui-subject-tv:testAndroidHostTest --tests ''me.him188.ani.tv.*'' "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx4g -Dkotlin.daemon.jvm.options=-Xmx3g" "-Dkotlin.daemon.jvm.options=-Xmx3g" "--max-workers=2"'
+      run: './gradlew :app:shared:tv:testAndroidHostTest --tests ''me.him188.ani.tv.*'' :app:shared:ui-foundation-tv:testAndroidHostTest --tests ''me.him188.ani.tv.*'' :app:shared:ui-episode-tv:testAndroidHostTest --tests ''me.him188.ani.tv.*'' :app:shared:ui-subject-tv:testAndroidHostTest --tests ''me.him188.ani.tv.*'' "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx8g" "-Pkotlin.compiler.execution.strategy=in-process" "--max-workers=2"'
     - id: 'step-24'
       name: 'Test Android TV (Attempt #2)'
       continue-on-error: false
       timeout-minutes: 180
-      run: './gradlew :app:shared:tv:testAndroidHostTest --tests ''me.him188.ani.tv.*'' :app:shared:ui-foundation-tv:testAndroidHostTest --tests ''me.him188.ani.tv.*'' :app:shared:ui-episode-tv:testAndroidHostTest --tests ''me.him188.ani.tv.*'' :app:shared:ui-subject-tv:testAndroidHostTest --tests ''me.him188.ani.tv.*'' "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx4g -Dkotlin.daemon.jvm.options=-Xmx3g" "-Dkotlin.daemon.jvm.options=-Xmx3g" "--max-workers=2"'
+      run: './gradlew :app:shared:tv:testAndroidHostTest --tests ''me.him188.ani.tv.*'' :app:shared:ui-foundation-tv:testAndroidHostTest --tests ''me.him188.ani.tv.*'' :app:shared:ui-episode-tv:testAndroidHostTest --tests ''me.him188.ani.tv.*'' :app:shared:ui-subject-tv:testAndroidHostTest --tests ''me.him188.ani.tv.*'' "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx8g" "-Pkotlin.compiler.execution.strategy=in-process" "--max-workers=2"'
       if: '${{ steps.step-23.outcome == ''failure'' }}'
     - id: 'step-25'
       name: 'Prepare ani-android-arm64-v8a-debug.apk'
@@ -998,7 +995,7 @@ jobs:
         signing_release_keyPassword: '${{ secrets.SIGNING_RELEASE_KEYPASSWORD }}'
       continue-on-error: true
       timeout-minutes: 180
-      run: './gradlew assembleDefaultRelease assembleTvRelease "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx4g -Dkotlin.daemon.jvm.options=-Xmx3g" "-Dkotlin.daemon.jvm.options=-Xmx3g" "--max-workers=2"'
+      run: './gradlew assembleDefaultRelease assembleTvRelease "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx8g" "-Pkotlin.compiler.execution.strategy=in-process" "--max-workers=2"'
       if: '${{ (github.repository == ''open-ani/animeko'') && ((!(github.event_name == ''pull_request'')) || (github.event.pull_request.head.repo.full_name == github.repository)) }}'
     - id: 'step-42'
       name: 'Build Android Release APKs (Attempt #2)'
@@ -1009,7 +1006,7 @@ jobs:
         signing_release_keyPassword: '${{ secrets.SIGNING_RELEASE_KEYPASSWORD }}'
       continue-on-error: false
       timeout-minutes: 180
-      run: './gradlew assembleDefaultRelease assembleTvRelease "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx4g -Dkotlin.daemon.jvm.options=-Xmx3g" "-Dkotlin.daemon.jvm.options=-Xmx3g" "--max-workers=2"'
+      run: './gradlew assembleDefaultRelease assembleTvRelease "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx8g" "-Pkotlin.compiler.execution.strategy=in-process" "--max-workers=2"'
       if: '${{ steps.step-41.outcome == ''failure'' }}'
     - id: 'step-43'
       name: 'Prepare ani-android-arm64-v8a-release.apk'
@@ -1327,24 +1324,29 @@ jobs:
       name: 'Install patchelf'
       run: 'sudo apt-get install -y patchelf'
     - id: 'step-76'
+      name: 'Stop Gradle daemons before desktop packaging'
+      run: |-
+        ./gradlew --stop
+        free -h
+    - id: 'step-77'
       name: 'Package Desktop (Attempt #1)'
       continue-on-error: true
       timeout-minutes: 180
-      run: './gradlew createReleaseDistributable "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx4g -Dkotlin.daemon.jvm.options=-Xmx3g" "-Dkotlin.daemon.jvm.options=-Xmx3g" "--max-workers=2"'
-    - id: 'step-77'
+      run: './gradlew createReleaseDistributable "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx8g" "-Pkotlin.compiler.execution.strategy=in-process" "--max-workers=2"'
+    - id: 'step-78'
       name: 'Package Desktop (Attempt #2)'
       continue-on-error: false
       timeout-minutes: 180
-      run: './gradlew createReleaseDistributable "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx4g -Dkotlin.daemon.jvm.options=-Xmx3g" "-Dkotlin.daemon.jvm.options=-Xmx3g" "--max-workers=2"'
-      if: '${{ steps.step-76.outcome == ''failure'' }}'
-    - id: 'step-78'
+      run: './gradlew createReleaseDistributable "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx8g" "-Pkotlin.compiler.execution.strategy=in-process" "--max-workers=2"'
+      if: '${{ steps.step-77.outcome == ''failure'' }}'
+    - id: 'step-79'
       name: 'Upload compose logs'
       uses: 'actions/upload-artifact@v4'
       with:
         name: 'compose-logs-github-ubuntu-2404'
         path: 'app/desktop/build/compose/logs'
       if: '${{ always() }}'
-    - id: 'step-79'
+    - id: 'step-80'
       name: 'Build AppImage'
       run: |-
         # Download appimagetool
@@ -1395,14 +1397,14 @@ jobs:
         sed -i "s|^URL:.*|URL: $releaseAsset|" "$releaseAsset.zsync"
         mv "$releaseAsset" Animeko-x86_64.AppImage
         mv "$releaseAsset.zsync" Animeko-x86_64.AppImage.zsync
-    - id: 'step-80'
+    - id: 'step-81'
       name: 'Prepare ani-linux-x64.AppImage'
       shell: 'bash'
       run: |-
         mkdir -p file-artifacts
         rm -f "file-artifacts/ani-linux-x64.AppImage"
         if ls Animeko-x86_64.AppImage > /dev/null 2>&1; then cp Animeko-x86_64.AppImage "file-artifacts/ani-linux-x64.AppImage"; fi
-    - id: 'step-81'
+    - id: 'step-82'
       name: 'Upload ani-linux-x64.AppImage (Attempt #1)'
       continue-on-error: true
       uses: 'actions/upload-artifact@v7'
@@ -1412,7 +1414,7 @@ jobs:
         if-no-files-found: 'error'
         overwrite: 'true'
         archive: 'false'
-    - id: 'step-82'
+    - id: 'step-83'
       name: 'Upload ani-linux-x64.AppImage (Attempt #2)'
       continue-on-error: true
       uses: 'actions/upload-artifact@v7'
@@ -1422,8 +1424,8 @@ jobs:
         if-no-files-found: 'error'
         overwrite: 'true'
         archive: 'false'
-      if: '${{ steps.step-81.outcome == ''failure'' }}'
-    - id: 'step-83'
+      if: '${{ steps.step-82.outcome == ''failure'' }}'
+    - id: 'step-84'
       name: 'Upload ani-linux-x64.AppImage (Attempt #3)'
       continue-on-error: false
       uses: 'actions/upload-artifact@v7'
@@ -1433,7 +1435,7 @@ jobs:
         if-no-files-found: 'error'
         overwrite: 'true'
         archive: 'false'
-      if: '${{ steps.step-82.outcome == ''failure'' }}'
+      if: '${{ steps.step-83.outcome == ''failure'' }}'
   build_github-macos-15-intel:
     name: 'Build (macOS 15 x86_64 (GitHub))'
     runs-on:
@@ -1474,10 +1476,10 @@ jobs:
       shell: 'bash'
       run: |-
         # Expand jbrLocationExpr
-        jbr_location_expr='${{ runner.tool_cache }}/jbrsdk_jcef-21.0.11-osx-x64-b1163.116.tar.gz'
+        jbr_location_expr='${{ runner.tool_cache }}/jbrsdk_jcef-25.0.5.1-osx-x64-b635.117.tar.gz'
         echo "jbrLocation=$jbr_location_expr" >> $GITHUB_OUTPUT
     - id: 'step-6'
-      name: 'Get JBR 21 for macOS AArch64 (Attempt #1)'
+      name: 'Get JBR 25 for macOS AArch64 (Attempt #1)'
       env:
         jbrLocation: '${{ steps.step-5.outputs.jbrLocation }}'
       continue-on-error: true
@@ -1485,7 +1487,7 @@ jobs:
       shell: 'bash'
       run: |-
         jbr_location="$jbrLocation"
-        checksum_url="https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-osx-x64-b1163.116.tar.gz.checksum"
+        checksum_url="https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-25.0.5.1-osx-x64-b635.117.tar.gz.checksum"
         checksum_file="checksum.tmp"
         wget -q -O $checksum_file $checksum_url
 
@@ -1497,7 +1499,7 @@ jobs:
         fi
 
         if [ "$file_checksum" != "$expected_checksum" ]; then
-            wget -q --tries=3 https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-osx-x64-b1163.116.tar.gz -O "$jbr_location"
+            wget -q --tries=3 https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-25.0.5.1-osx-x64-b635.117.tar.gz -O "$jbr_location"
             file_checksum=$(shasum -a 512 "$jbr_location" | awk '{print $1}')
         fi
 
@@ -1510,7 +1512,7 @@ jobs:
         rm -f $checksum_file
         file "$jbr_location"
     - id: 'step-7'
-      name: 'Get JBR 21 for macOS AArch64 (Attempt #2)'
+      name: 'Get JBR 25 for macOS AArch64 (Attempt #2)'
       env:
         jbrLocation: '${{ steps.step-5.outputs.jbrLocation }}'
       continue-on-error: false
@@ -1518,7 +1520,7 @@ jobs:
       shell: 'bash'
       run: |-
         jbr_location="$jbrLocation"
-        checksum_url="https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-osx-x64-b1163.116.tar.gz.checksum"
+        checksum_url="https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-25.0.5.1-osx-x64-b635.117.tar.gz.checksum"
         checksum_file="checksum.tmp"
         wget -q -O $checksum_file $checksum_url
 
@@ -1530,7 +1532,7 @@ jobs:
         fi
 
         if [ "$file_checksum" != "$expected_checksum" ]; then
-            wget -q --tries=3 https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-osx-x64-b1163.116.tar.gz -O "$jbr_location"
+            wget -q --tries=3 https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-25.0.5.1-osx-x64-b635.117.tar.gz -O "$jbr_location"
             file_checksum=$(shasum -a 512 "$jbr_location" | awk '{print $1}')
         fi
 
@@ -1544,17 +1546,17 @@ jobs:
         file "$jbr_location"
       if: '${{ steps.step-6.outcome == ''failure'' }}'
     - id: 'step-8'
-      name: 'Setup JBR 21 for macOS '
+      name: 'Setup JBR 25 for macOS '
       uses: 'gmitch215/setup-java@6d2c5e1f82f180ae79f799f0ed6e3e5efb4e664d'
       with:
-        java-version: '21'
+        java-version: '25'
         distribution: 'jdkfile'
         jdkFile: '${{ steps.step-5.outputs.jbrLocation }}'
       env:
         GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}'
     - id: 'step-9'
       name: 'Dump Local Properties'
-      run: 'echo "jvm.toolchain.version=21" >> local.properties'
+      run: 'echo "jvm.toolchain.version=25" >> local.properties'
     - id: 'step-10'
       run: 'chmod -R 777 .'
     - id: 'step-11'
@@ -1622,12 +1624,12 @@ jobs:
       name: 'Package Desktop (Attempt #1)'
       continue-on-error: true
       timeout-minutes: 180
-      run: './gradlew createReleaseDistributable "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx6g -Dkotlin.daemon.jvm.options=-Xmx6g" "-Dkotlin.daemon.jvm.options=-Xmx6g"'
+      run: './gradlew packageReleaseDistributionForCurrentOS "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx6g -Dkotlin.daemon.jvm.options=-Xmx6g" "-Dkotlin.daemon.jvm.options=-Xmx6g"'
     - id: 'step-20'
       name: 'Package Desktop (Attempt #2)'
       continue-on-error: false
       timeout-minutes: 180
-      run: './gradlew createReleaseDistributable "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx6g -Dkotlin.daemon.jvm.options=-Xmx6g" "-Dkotlin.daemon.jvm.options=-Xmx6g"'
+      run: './gradlew packageReleaseDistributionForCurrentOS "--scan" "-Porg.gradle.daemon.idletimeout=60000" "-Dfile.encoding=UTF-8" "-Dorg.gradle.jvmargs=-Xmx6g -Dkotlin.daemon.jvm.options=-Xmx6g" "-Dkotlin.daemon.jvm.options=-Xmx6g"'
       if: '${{ steps.step-19.outcome == ''failure'' }}'
     - id: 'step-21'
       name: 'Upload compose logs'
@@ -1802,10 +1804,10 @@ jobs:
       shell: 'bash'
       run: |-
         # Expand jbrLocationExpr
-        jbr_location_expr='${{ runner.tool_cache }}/jbrsdk_jcef-21.0.11-osx-aarch64-b1163.116.tar.gz'
+        jbr_location_expr='${{ runner.tool_cache }}/jbrsdk_jcef-25.0.5.1-osx-aarch64-b635.117.tar.gz'
         echo "jbrLocation=$jbr_location_expr" >> $GITHUB_OUTPUT
     - id: 'step-5'
-      name: 'Get JBR 21 for macOS AArch64 (Attempt #1)'
+      name: 'Get JBR 25 for macOS AArch64 (Attempt #1)'
       env:
         jbrLocation: '${{ steps.step-4.outputs.jbrLocation }}'
       continue-on-error: true
@@ -1813,7 +1815,7 @@ jobs:
       shell: 'bash'
       run: |-
         jbr_location="$jbrLocation"
-        checksum_url="https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-osx-aarch64-b1163.116.tar.gz.checksum"
+        checksum_url="https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-25.0.5.1-osx-aarch64-b635.117.tar.gz.checksum"
         checksum_file="checksum.tmp"
         wget -q -O $checksum_file $checksum_url
 
@@ -1825,7 +1827,7 @@ jobs:
         fi
 
         if [ "$file_checksum" != "$expected_checksum" ]; then
-            wget -q --tries=3 https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-osx-aarch64-b1163.116.tar.gz -O "$jbr_location"
+            wget -q --tries=3 https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-25.0.5.1-osx-aarch64-b635.117.tar.gz -O "$jbr_location"
             file_checksum=$(shasum -a 512 "$jbr_location" | awk '{print $1}')
         fi
 
@@ -1838,7 +1840,7 @@ jobs:
         rm -f $checksum_file
         file "$jbr_location"
     - id: 'step-6'
-      name: 'Get JBR 21 for macOS AArch64 (Attempt #2)'
+      name: 'Get JBR 25 for macOS AArch64 (Attempt #2)'
       env:
         jbrLocation: '${{ steps.step-4.outputs.jbrLocation }}'
       continue-on-error: false
@@ -1846,7 +1848,7 @@ jobs:
       shell: 'bash'
       run: |-
         jbr_location="$jbrLocation"
-        checksum_url="https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-osx-aarch64-b1163.116.tar.gz.checksum"
+        checksum_url="https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-25.0.5.1-osx-aarch64-b635.117.tar.gz.checksum"
         checksum_file="checksum.tmp"
         wget -q -O $checksum_file $checksum_url
 
@@ -1858,7 +1860,7 @@ jobs:
         fi
 
         if [ "$file_checksum" != "$expected_checksum" ]; then
-            wget -q --tries=3 https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-osx-aarch64-b1163.116.tar.gz -O "$jbr_location"
+            wget -q --tries=3 https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-25.0.5.1-osx-aarch64-b635.117.tar.gz -O "$jbr_location"
             file_checksum=$(shasum -a 512 "$jbr_location" | awk '{print $1}')
         fi
 
@@ -1872,17 +1874,17 @@ jobs:
         file "$jbr_location"
       if: '${{ steps.step-5.outcome == ''failure'' }}'
     - id: 'step-7'
-      name: 'Setup JBR 21 for macOS '
+      name: 'Setup JBR 25 for macOS '
       uses: 'gmitch215/setup-java@6d2c5e1f82f180ae79f799f0ed6e3e5efb4e664d'
       with:
-        java-version: '21'
+        java-version: '25'
         distribution: 'jdkfile'
         jdkFile: '${{ steps.step-4.outputs.jbrLocation }}'
       env:
         GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}'
     - id: 'step-8'
       name: 'Dump Local Properties'
-      run: 'echo "jvm.toolchain.version=21" >> local.properties'
+      run: 'echo "jvm.toolchain.version=25" >> local.properties'
     - id: 'step-9'
       run: 'chmod -R 777 .'
     - id: 'step-10'
@@ -2292,12 +2294,12 @@ jobs:
         large-packages: 'false'
         tool-cache: 'false'
     - id: 'step-2'
-      name: 'Enable Swap'
+      name: 'Install earlyoom'
+      continue-on-error: true
       run: |-
-        sudo fallocate -l 10G /swapfile
-        sudo chmod 600 /swapfile
-        sudo mkswap /swapfile
-        sudo swapon /swapfile
+        sudo apt-get install -y earlyoom
+        echo 'EARLYOOM_ARGS="-m 4 -r 0"' | sudo tee /etc/default/earlyoom
+        sudo systemctl restart earlyoom
     - id: 'step-3'
       continue-on-error: true
       run: 'rm local.properties'
@@ -2320,22 +2322,22 @@ jobs:
       name: 'Get JBR (Windows)'
       env:
         RUNNER_TOOL_CACHE: '${{ runner.tool_cache }}'
-        JBR_URL: 'https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-linux-x64-b1163.116.tar.gz'
-        JBR_CHECKSUM_URL: 'https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-linux-x64-b1163.116.tar.gz.checksum'
+        JBR_URL: 'https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-25.0.5.1-linux-x64-b635.117.tar.gz'
+        JBR_CHECKSUM_URL: 'https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-25.0.5.1-linux-x64-b635.117.tar.gz.checksum'
       shell: 'bash'
       run: 'python .github/workflows/download_jbr.py'
     - id: 'step-7'
-      name: 'Setup JBR 21 for Ubuntu'
+      name: 'Setup JBR 25 for Ubuntu'
       uses: 'gmitch215/setup-java@6d2c5e1f82f180ae79f799f0ed6e3e5efb4e664d'
       with:
-        java-version: '21'
+        java-version: '25'
         distribution: 'jdkfile'
         jdkFile: '${{ steps.step-6.outputs.jbrLocation }}'
       env:
         GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}'
     - id: 'step-8'
       name: 'Dump Local Properties'
-      run: 'echo "jvm.toolchain.version=21" >> local.properties'
+      run: 'echo "jvm.toolchain.version=25" >> local.properties'
     - id: 'step-9'
       run: 'chmod -R 777 .'
     - id: 'step-10'
@@ -2499,12 +2501,12 @@ jobs:
         large-packages: 'false'
         tool-cache: 'false'
     - id: 'step-2'
-      name: 'Enable Swap'
+      name: 'Install earlyoom'
+      continue-on-error: true
       run: |-
-        sudo fallocate -l 10G /swapfile
-        sudo chmod 600 /swapfile
-        sudo mkswap /swapfile
-        sudo swapon /swapfile
+        sudo apt-get install -y earlyoom
+        echo 'EARLYOOM_ARGS="-m 4 -r 0"' | sudo tee /etc/default/earlyoom
+        sudo systemctl restart earlyoom
     - id: 'step-3'
       continue-on-error: true
       run: 'rm local.properties'
@@ -2527,22 +2529,22 @@ jobs:
       name: 'Get JBR (Windows)'
       env:
         RUNNER_TOOL_CACHE: '${{ runner.tool_cache }}'
-        JBR_URL: 'https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-linux-x64-b1163.116.tar.gz'
-        JBR_CHECKSUM_URL: 'https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-linux-x64-b1163.116.tar.gz.checksum'
+        JBR_URL: 'https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-25.0.5.1-linux-x64-b635.117.tar.gz'
+        JBR_CHECKSUM_URL: 'https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-25.0.5.1-linux-x64-b635.117.tar.gz.checksum'
       shell: 'bash'
       run: 'python .github/workflows/download_jbr.py'
     - id: 'step-7'
-      name: 'Setup JBR 21 for Ubuntu'
+      name: 'Setup JBR 25 for Ubuntu'
       uses: 'gmitch215/setup-java@6d2c5e1f82f180ae79f799f0ed6e3e5efb4e664d'
       with:
-        java-version: '21'
+        java-version: '25'
         distribution: 'jdkfile'
         jdkFile: '${{ steps.step-6.outputs.jbrLocation }}'
       env:
         GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}'
     - id: 'step-8'
       name: 'Dump Local Properties'
-      run: 'echo "jvm.toolchain.version=21" >> local.properties'
+      run: 'echo "jvm.toolchain.version=25" >> local.properties'
     - id: 'step-9'
       run: 'chmod -R 777 .'
     - id: 'step-10'
@@ -2673,10 +2675,10 @@ jobs:
       shell: 'bash'
       run: |-
         # Expand jbrLocationExpr
-        jbr_location_expr='${{ runner.tool_cache }}/jbrsdk_jcef-21.0.11-osx-aarch64-b1163.116.tar.gz'
+        jbr_location_expr='${{ runner.tool_cache }}/jbrsdk_jcef-25.0.5.1-osx-aarch64-b635.117.tar.gz'
         echo "jbrLocation=$jbr_location_expr" >> $GITHUB_OUTPUT
     - id: 'step-5'
-      name: 'Get JBR 21 for macOS AArch64 (Attempt #1)'
+      name: 'Get JBR 25 for macOS AArch64 (Attempt #1)'
       env:
         jbrLocation: '${{ steps.step-4.outputs.jbrLocation }}'
       continue-on-error: true
@@ -2684,7 +2686,7 @@ jobs:
       shell: 'bash'
       run: |-
         jbr_location="$jbrLocation"
-        checksum_url="https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-osx-aarch64-b1163.116.tar.gz.checksum"
+        checksum_url="https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-25.0.5.1-osx-aarch64-b635.117.tar.gz.checksum"
         checksum_file="checksum.tmp"
         wget -q -O $checksum_file $checksum_url
 
@@ -2696,7 +2698,7 @@ jobs:
         fi
 
         if [ "$file_checksum" != "$expected_checksum" ]; then
-            wget -q --tries=3 https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-osx-aarch64-b1163.116.tar.gz -O "$jbr_location"
+            wget -q --tries=3 https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-25.0.5.1-osx-aarch64-b635.117.tar.gz -O "$jbr_location"
             file_checksum=$(shasum -a 512 "$jbr_location" | awk '{print $1}')
         fi
 
@@ -2709,7 +2711,7 @@ jobs:
         rm -f $checksum_file
         file "$jbr_location"
     - id: 'step-6'
-      name: 'Get JBR 21 for macOS AArch64 (Attempt #2)'
+      name: 'Get JBR 25 for macOS AArch64 (Attempt #2)'
       env:
         jbrLocation: '${{ steps.step-4.outputs.jbrLocation }}'
       continue-on-error: false
@@ -2717,7 +2719,7 @@ jobs:
       shell: 'bash'
       run: |-
         jbr_location="$jbrLocation"
-        checksum_url="https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-osx-aarch64-b1163.116.tar.gz.checksum"
+        checksum_url="https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-25.0.5.1-osx-aarch64-b635.117.tar.gz.checksum"
         checksum_file="checksum.tmp"
         wget -q -O $checksum_file $checksum_url
 
@@ -2729,7 +2731,7 @@ jobs:
         fi
 
         if [ "$file_checksum" != "$expected_checksum" ]; then
-            wget -q --tries=3 https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-osx-aarch64-b1163.116.tar.gz -O "$jbr_location"
+            wget -q --tries=3 https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-25.0.5.1-osx-aarch64-b635.117.tar.gz -O "$jbr_location"
             file_checksum=$(shasum -a 512 "$jbr_location" | awk '{print $1}')
         fi
 
@@ -2743,17 +2745,17 @@ jobs:
         file "$jbr_location"
       if: '${{ steps.step-5.outcome == ''failure'' }}'
     - id: 'step-7'
-      name: 'Setup JBR 21 for macOS '
+      name: 'Setup JBR 25 for macOS '
       uses: 'gmitch215/setup-java@6d2c5e1f82f180ae79f799f0ed6e3e5efb4e664d'
       with:
-        java-version: '21'
+        java-version: '25'
         distribution: 'jdkfile'
         jdkFile: '${{ steps.step-4.outputs.jbrLocation }}'
       env:
         GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}'
     - id: 'step-8'
       name: 'Dump Local Properties'
-      run: 'echo "jvm.toolchain.version=21" >> local.properties'
+      run: 'echo "jvm.toolchain.version=25" >> local.properties'
     - id: 'step-9'
       run: 'chmod -R 777 .'
     - id: 'step-10'
@@ -2966,11 +2968,11 @@ jobs:
         path: '${{ github.workspace }}/update-e2e-runner'
       if: '${{ steps.step-11.outcome == ''failure'' }}'
     - id: 'step-13'
-      name: 'Setup JDK 21 for the update E2E test'
+      name: 'Setup JDK 25 for the update E2E test'
       uses: 'gmitch215/setup-java@6d2c5e1f82f180ae79f799f0ed6e3e5efb4e664d'
       with:
-        java-version: '21'
-        distribution: 'temurin'
+        java-version: '25'
+        distribution: 'microsoft'
     - id: 'step-14'
       name: 'Desktop update E2E test'
       timeout-minutes: 40
@@ -3080,11 +3082,11 @@ jobs:
         path: '${{ github.workspace }}/update-e2e-runner'
       if: '${{ steps.step-11.outcome == ''failure'' }}'
     - id: 'step-13'
-      name: 'Setup JDK 21 for the update E2E test'
+      name: 'Setup JDK 25 for the update E2E test'
       uses: 'gmitch215/setup-java@6d2c5e1f82f180ae79f799f0ed6e3e5efb4e664d'
       with:
-        java-version: '21'
-        distribution: 'temurin'
+        java-version: '25'
+        distribution: 'microsoft'
     - id: 'step-14'
       name: 'Desktop update E2E test'
       timeout-minutes: 40
@@ -3180,11 +3182,11 @@ jobs:
         path: '${{ github.workspace }}/update-e2e-runner'
       if: '${{ steps.step-9.outcome == ''failure'' }}'
     - id: 'step-11'
-      name: 'Setup JDK 21 for the update E2E test'
+      name: 'Setup JDK 25 for the update E2E test'
       uses: 'gmitch215/setup-java@6d2c5e1f82f180ae79f799f0ed6e3e5efb4e664d'
       with:
-        java-version: '21'
-        distribution: 'temurin'
+        java-version: '25'
+        distribution: 'microsoft'
     - id: 'step-12'
       name: 'Desktop update E2E test'
       timeout-minutes: 40
@@ -3290,11 +3292,11 @@ jobs:
         hdiutil detach "$MOUNT_POINT"
         ls -l extracted_dmg extracted_dmg/*/Contents/MacOS
     - id: 'step-12'
-      name: 'Setup JDK 21 for the update E2E test'
+      name: 'Setup JDK 25 for the update E2E test'
       uses: 'gmitch215/setup-java@6d2c5e1f82f180ae79f799f0ed6e3e5efb4e664d'
       with:
-        java-version: '21'
-        distribution: 'temurin'
+        java-version: '25'
+        distribution: 'microsoft'
     - id: 'step-13'
       name: 'Desktop update E2E test'
       timeout-minutes: 40
@@ -3400,11 +3402,11 @@ jobs:
         hdiutil detach "$MOUNT_POINT"
         ls -l extracted_dmg extracted_dmg/*/Contents/MacOS
     - id: 'step-12'
-      name: 'Setup JDK 21 for the update E2E test'
+      name: 'Setup JDK 25 for the update E2E test'
       uses: 'gmitch215/setup-java@6d2c5e1f82f180ae79f799f0ed6e3e5efb4e664d'
       with:
-        java-version: '21'
-        distribution: 'temurin'
+        java-version: '25'
+        distribution: 'microsoft'
     - id: 'step-13'
       name: 'Desktop update E2E test'
       timeout-minutes: 40
