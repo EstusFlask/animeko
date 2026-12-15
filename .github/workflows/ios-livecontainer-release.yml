@@ -117,15 +117,22 @@ jobs:
 
       - name: Configure Release build and shared Gradle limits
         id: release
+        env:
+          DANDANPLAY_APP_ID: ${{ secrets.DANDANPLAY_APP_ID }}
+          DANDANPLAY_APP_SECRET: ${{ secrets.DANDANPLAY_APP_SECRET }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          : "${DANDANPLAY_APP_ID:?Missing DANDANPLAY_APP_ID repository secret}"
+          : "${DANDANPLAY_APP_SECRET:?Missing DANDANPLAY_APP_SECRET repository secret}"
           cat > local.properties <<'EOF'
           ani.enable.ios=true
           ani.build.framework=true
           jvm.toolchain.version=21
           kotlin.native.ignoreDisabledTargets=true
           EOF
+          printf 'ani.dandanplay.app.id=%s\nani.dandanplay.app.secret=%s\n' \
+            "$DANDANPLAY_APP_ID" "$DANDANPLAY_APP_SECRET" >> local.properties
           python3 - <<'PY'
           from pathlib import Path
           import os
