@@ -75,12 +75,12 @@ git push origin refs/tags/fork-ios/20261128-1
 ```
 
 `fork-ios/**` 标签构建成功后发布 Release，并更新 LiveContainer 源。
-`fork-ci-bench/**` 标签针对同一个提交运行 macOS Intel 桌面构建及 Intel、ARM64 两个 Release IPA 构建，仅上传产物和诊断。
+`fork-ci-bench/**` 标签触发桌面基准构建和 ARM64 Release IPA 构建，仅上传产物和诊断。
 原文件画中画使用带 AVFoundation 视频输出的 Libmpv。构建验证探针归档的 SHA-256，
 归档不可用时从固定版本的 mpv、MPVKit 和 FFmpeg 构建，再验证 ARM64 和视频输出选项。
 
-两个 iOS 任务使用 macOS 15 托管 runner，ARM64 任务在 7 GB runner 上使用 6 GB 的 Release 链接 JVM 堆上限。
-`fork-ci-bench/ios-arm64/**` 标签只运行 ARM64 的 IPA 构建，用于单独验证该 runner。
+IPA 构建使用 `xcode-27` Apple silicon 托管 runner，Release 链接 JVM 堆上限为 6 GB。
+`fork-ci-bench/ios-arm64/**` 标签只运行 IPA 构建，用于单独验证该 runner。
 手工编辑、删除或发布 IPA Release 后，可在 CI 分支上推送唯一的 `fork-source/**` 标签来重建源。
 自定义工作流同时保留 `workflow_dispatch`，其网页入口受默认分支上的工作流定义约束；推送与标签入口不依赖该入口。
 

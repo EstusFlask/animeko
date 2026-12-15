@@ -32,18 +32,12 @@ permissions: {}
 
 jobs:
   ipa:
-    name: Release IPA (${{ matrix.runner }})
+    name: Release IPA (Apple silicon)
     if: ${{ github.repository == 'EstusFlask/animeko' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: >-
-          ${{ fromJSON(startsWith(github.ref, 'refs/tags/fork-ci-bench/ios-arm64/') && '["macos-15"]' ||
-              startsWith(github.ref, 'refs/tags/fork-ci-bench/') && '["macos-15-intel","macos-15"]' || '["macos-15-intel"]') }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: xcode-27
     timeout-minutes: 300
     concurrency:
-      group: ${{ github.event_name == 'push' && github.ref_type == 'branch' && 'ios-livecontainer-build' || format('ios-livecontainer-build-{0}-{1}', github.run_id, matrix.runner) }}
+      group: ${{ github.event_name == 'push' && github.ref_type == 'branch' && 'ios-livecontainer-build' || format('ios-livecontainer-build-{0}', github.run_id) }}
       cancel-in-progress: ${{ github.event_name == 'push' && github.ref_type == 'branch' }}
     permissions:
       actions: read
@@ -53,6 +47,7 @@ jobs:
       app_version: ${{ steps.release.outputs.app_version }}
       ipa_name: ${{ steps.release.outputs.ipa_name }}
       release_tag: ${{ steps.release.outputs.release_tag }}
+      artifact_name: ${{ steps.release.outputs.artifact_name }}
     defaults:
       run:
         shell: bash
@@ -61,14 +56,6 @@ jobs:
         with:
           ref: ${{ inputs.source_ref || github.ref }}
           persist-credentials: false
-
-      - name: Select Xcode 16.4 for the runner comparison
-        if: ${{ startsWith(github.ref, 'refs/tags/fork-ci-bench/') }}
-        run: |
-          set -euo pipefail
-          developer_dir=/Applications/Xcode_16.4.app/Contents/Developer
-          test -d "$developer_dir"
-          echo "DEVELOPER_DIR=$developer_dir" >> "$GITHUB_ENV"
 
       - name: Resolve application source
         id: source
@@ -90,15 +77,10 @@ jobs:
       - name: Download and verify the build JBR
         run: |
           set -euo pipefail
-          case "$RUNNER_ARCH" in
-            X64) jbr_arch=x64 ;;
-            ARM64) jbr_arch=aarch64 ;;
-            *) echo "Unsupported runner architecture: $RUNNER_ARCH" >&2; exit 1 ;;
-          esac
           toolchain_version=$(sed -n 's/^jvm\.toolchain\.version=//p' gradle.properties)
           case "$toolchain_version" in
-            21) jbr_archive="jbrsdk_jcef-21.0.11-osx-$jbr_arch-b1163.116.tar.gz" ;;
-            25) jbr_archive="jbrsdk_jcef-25.0.5.1-osx-$jbr_arch-b635.117.tar.gz" ;;
+            21) jbr_archive="jbrsdk_jcef-21.0.11-osx-aarch64-b1163.116.tar.gz" ;;
+            25) jbr_archive="jbrsdk_jcef-25.0.5.1-osx-aarch64-b635.117.tar.gz" ;;
             *) echo "No release JBR configured for JVM toolchain '$toolchain_version'" >&2; exit 1 ;;
           esac
           jbr_url="https://cache-redirector.jetbrains.com/intellij-jbr/$jbr_archive"
@@ -142,12 +124,11 @@ jobs:
           text = properties.read_text(encoding="utf-8")
           app_version = re.search(r"(?m)^version\.name=([^\r\n]+)", text).group(1).split("-", 1)[0]
           # Xcode's CocoaPods invocation owns the Release framework link.
-          arm_runner = os.environ["RUNNER_ARCH"] == "ARM64"
           settings = {
               "version.name": app_version,
               "ios.version.code": os.environ["IOS_BUILD_NUMBER"],
-              "org.gradle.jvmargs": "-Xmx6g -Dfile.encoding=UTF-8" if arm_runner else "-Xmx12g -Dfile.encoding=UTF-8",
-              "org.gradle.workers.max": "1" if arm_runner else "2",
+              "org.gradle.jvmargs": "-Xmx6g -Dfile.encoding=UTF-8",
+              "org.gradle.workers.max": "1",
               "org.gradle.parallel": "false",
               "kotlin.compiler.execution.strategy": "in-process",
               "kotlin.daemon.jvmargs": "-Xmx2g",
@@ -165,11 +146,12 @@ jobs:
               "APP_VERSION": app_version,
               "IPA_NAME": f"Animeko-{app_version}-build{build}.ipa",
               "RELEASE_TAG": f"ios-v{app_version}-build.{build}",
+              "ARTIFACT_NAME": f"Animeko-{app_version}-ios-arm64",
           }
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
               for name, value in release.items():
                   env.write(f"{name}={value}\n")
-              env.write(f"OUTER_GRADLE_HEAP={'1500m' if arm_runner else '3g'}\n")
+              env.write("OUTER_GRADLE_HEAP=1500m\n")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as outputs:
               for name, value in release.items():
                   outputs.write(f"{name.lower()}={value}\n")
@@ -377,7 +359,7 @@ jobs:
       - name: Upload verified IPA and release metadata
         uses: actions/upload-artifact@v4
         with:
-          name: Animeko-${{ env.APP_VERSION }}-${{ matrix.runner }}
+          name: ${{ steps.release.outputs.artifact_name }}
           path: dist/
           if-no-files-found: error
           overwrite: true
@@ -389,7 +371,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: ios-livecontainer-release-diagnostics-${{ matrix.runner }}
+          name: ios-livecontainer-release-diagnostics-ios-arm64
           path: |
             build-diagnostics/
             **/build/reports/tests/
@@ -425,7 +407,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: Animeko-${{ needs.ipa.outputs.app_version }}-macos-15-intel
+          name: ${{ needs.ipa.outputs.artifact_name }}
           path: dist
       - name: Publish Release
         env:
