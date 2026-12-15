@@ -95,11 +95,12 @@ jobs:
             ARM64) jbr_arch=aarch64 ;;
             *) echo "Unsupported runner architecture: $RUNNER_ARCH" >&2; exit 1 ;;
           esac
-          if grep -q '^kotlin = "2\.4\.' gradle/libs.versions.toml; then
-            jbr_archive="jbrsdk_jcef-21.0.11-osx-$jbr_arch-b1163.116.tar.gz"
-          else
-            jbr_archive="jbrsdk_jcef-25.0.5.1-osx-$jbr_arch-b635.117.tar.gz"
-          fi
+          toolchain_version=$(sed -n 's/^jvm\.toolchain\.version=//p' gradle.properties)
+          case "$toolchain_version" in
+            21) jbr_archive="jbrsdk_jcef-21.0.11-osx-$jbr_arch-b1163.116.tar.gz" ;;
+            25) jbr_archive="jbrsdk_jcef-25.0.5.1-osx-$jbr_arch-b635.117.tar.gz" ;;
+            *) echo "No release JBR configured for JVM toolchain '$toolchain_version'" >&2; exit 1 ;;
+          esac
           jbr_url="https://cache-redirector.jetbrains.com/intellij-jbr/$jbr_archive"
           curl --fail --location --retry 3 "$jbr_url" -o "$RUNNER_TEMP/jbr.tar.gz"
           curl --fail --location --retry 3 "$jbr_url.checksum" -o "$RUNNER_TEMP/jbr.checksum"
@@ -128,7 +129,6 @@ jobs:
           cat > local.properties <<'EOF'
           ani.enable.ios=true
           ani.build.framework=true
-          jvm.toolchain.version=21
           kotlin.native.ignoreDisabledTargets=true
           EOF
           printf 'ani.dandanplay.app.id=%s\nani.dandanplay.app.secret=%s\n' \
