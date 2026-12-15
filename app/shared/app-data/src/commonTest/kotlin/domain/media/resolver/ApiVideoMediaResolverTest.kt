@@ -54,7 +54,7 @@ import kotlin.test.assertTrue
 
 class ApiVideoMediaResolverTest {
     @Test
-    fun `Emby factory resolves original media for iOS without requesting a transcode`() = runTest {
+    fun `Emby resolves subtitles for the playback version on desktop and iOS`() = runTest {
         val client = HttpClient(MockEngine { request ->
             assertEquals(HttpMethod.Get, request.method)
             assertEquals("/Items/123/PlaybackInfo", request.url.encodedPath)
@@ -79,16 +79,23 @@ class ApiVideoMediaResolverTest {
             val media = apiVideoMedia(source.mediaSourceId).copy(
                 download = ResourceLocation.WebVideo("https://emby.test", apiParameters = mapOf("itemId" to "123")),
             )
-            val provider = resolverOf(source, preferNativeOriginalFiles = true).resolve(media, episode) as HttpStreamingMediaDataProvider
-            assertTrue(provider.uri.startsWith("https://emby.test/Videos/123/original.mkv?static=true"))
-            val data = provider.open(backgroundScope)
-            assertTrue(IOS_ORIGINAL_FILE_PLAYBACK_OPTION in data.options)
-            val subtitle = data.extraFiles.subtitles.single()
-            val subtitleUrl = Url(subtitle.uri)
-            assertEquals("/Videos/123/version-2/Subtitles/3/0/Stream.srt", subtitleUrl.encodedPath)
-            assertEquals("key", subtitleUrl.parameters["api_key"])
-            assertEquals("zh-Hans", subtitle.language)
-            assertEquals(null, provider.onClose)
+            for (preferNativeOriginalFiles in listOf(false, true)) {
+                val resolver = resolverOf(source, preferNativeOriginalFiles = preferNativeOriginalFiles)
+                val provider = resolver.resolve(media, episode) as HttpStreamingMediaDataProvider
+                assertTrue(provider.uri.startsWith("https://emby.test/Videos/123/original.mkv?static=true"))
+                val data = provider.open(backgroundScope)
+                assertEquals(preferNativeOriginalFiles, IOS_ORIGINAL_FILE_PLAYBACK_OPTION in data.options)
+                assertEquals(
+                    1, data.extraFiles.subtitles.size,
+                    "Expected the selected version's external subtitle with native original playback set to $preferNativeOriginalFiles",
+                )
+                val subtitle = data.extraFiles.subtitles.single()
+                val subtitleUrl = Url(subtitle.uri)
+                assertEquals("/Videos/123/version-2/Subtitles/3/0/Stream.srt", subtitleUrl.encodedPath)
+                assertEquals("key", subtitleUrl.parameters["api_key"])
+                assertEquals("zh-Hans", subtitle.language)
+                assertEquals(null, provider.onClose)
+            }
         }
     }
 
