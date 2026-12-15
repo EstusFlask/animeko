@@ -166,7 +166,9 @@ def prepare_specs(package, source, output, podspec_directory=PODSPEC_DIRECTORY):
         path.write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
     sentry_path = spec_repo / "Specs/Sentry" / SENTRY_VERSION / "Sentry.podspec.json"
     sentry_path.parent.mkdir(parents=True, exist_ok=True)
-    sentry_path.write_text(sentry_spec, encoding="utf-8")
+    # Match the app's minimum iOS version for the Sentry framework and resource bundle.
+    sentry["platforms"]["ios"] = "16.0"
+    sentry_path.write_text(json.dumps(sentry, indent=2) + "\n", encoding="utf-8")
     if not (spec_repo / ".git").exists():
         git(spec_repo, "init", "--quiet")
     git(spec_repo, "add", "--", "Specs")

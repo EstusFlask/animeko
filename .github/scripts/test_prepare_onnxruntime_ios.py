@@ -80,6 +80,7 @@ class PrepareOnnxruntimeIosTests(unittest.TestCase):
         sentry = json.loads((clone / "Specs/Sentry" / module.SENTRY_VERSION / "Sentry.podspec.json").read_text())
         self.assertEqual(module.SENTRY_VERSION, sentry["version"])
         self.assertEqual(module.SENTRY_VERSION, sentry["source"]["tag"])
+        self.assertEqual("16.0", sentry["platforms"]["ios"])
         for name in ["onnxruntime-c", "onnxruntime-objc"]:
             spec = json.loads((clone / "Specs" / name / module.VERSION / f"{name}.podspec.json").read_text())
             self.assertEqual(module.VERSION, spec["version"])
