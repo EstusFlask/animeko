@@ -57,6 +57,7 @@ final class MpvPlayer {
     private var hidesNativeSubtitles = false
     private var capturesNativeSubtitles = false
     private var preservesAssLayout = true
+    private var primarySubtitleCodec: String?
     private var subtitleFontScale: Float = 1
     private var subtitleDelay = 0.0
     private let pictureInPictureSubtitleTitle = UUID().uuidString
@@ -73,6 +74,15 @@ final class MpvPlayer {
     private static let bitmapSubtitleCodecs: Set<String> = ["dvd_subtitle", "hdmv_pgs_subtitle", "dvb_subtitle", "xsub"]
     private static let assSubtitleCodecs: Set<String> = ["ass", "ssa"]
     private static let pictureInPictureSubtitleScale = "1.65"
+    private static let subtitleFontOptions: [(String, String)] = {
+        guard let font = Bundle.main.url(
+            forResource: "NotoSansCJKsc-Regular", withExtension: "otf", subdirectory: "SubtitleFonts/Fonts"
+        ) else { return [] }
+        return [
+            ("sub-fonts-dir", font.deletingLastPathComponent().path),
+            ("sub-font", "Noto Sans CJK SC"),
+        ]
+    }()
 
     init() {
         view.backgroundColor = .black
@@ -115,7 +125,7 @@ final class MpvPlayer {
         }
 
         var windowID = Int64(Int(bitPattern: Unmanaged.passUnretained(layer).toOpaque()))
-        let options = outputOptions + [
+        let options = outputOptions + Self.subtitleFontOptions + [
             ("config", "no"), ("terminal", "no"), ("input-default-bindings", "no"), ("sub-auto", "no"),
             ("sub-use-margins", "no"),
             ("ao", "audiounit"), ("hr-seek", "yes"),
@@ -148,6 +158,7 @@ final class MpvPlayer {
             mpv_observe_property(handle, 0, property, MPV_FORMAT_INT64)
         }
         mpv_observe_property(handle, 0, "track-list", MPV_FORMAT_NODE)
+        mpv_observe_property(handle, 0, "current-tracks/sub/codec", MPV_FORMAT_STRING)
         mpv_request_log_messages(handle, "error")
         setHeaders(headers, on: handle)
         timer = Timer(timeInterval: 0.025, repeats: true) { [weak self] _ in self?.readEvents() }
@@ -244,6 +255,7 @@ final class MpvPlayer {
         sawSeekEvent = false
         hidesNativeSubtitles = false
         capturesNativeSubtitles = false
+        primarySubtitleCodec = nil
         subtitleDelay = 0
         let subtitleFile = pictureInPictureSubtitle?.file
         pictureInPictureSubtitle = nil
@@ -342,11 +354,10 @@ final class MpvPlayer {
         capturesNativeSubtitles = capture
         preservesAssLayout = preserveAssLayout
         guard let client else { return "" }
-        let codec = capture ? stringProperty("current-tracks/sub/codec", on: client) : nil
-        let canUseTextOverlay = codec.map {
+        let canUseTextOverlay = primarySubtitleCodec.map {
             !Self.bitmapSubtitleCodecs.contains($0) && (!preserveAssLayout || !Self.assSubtitleCodecs.contains($0))
         } ?? false
-        let shouldHide = canUseTextOverlay && sampleBufferOutput?.isPresenting != true
+        let shouldHide = capture && canUseTextOverlay && sampleBufferOutput?.isPresenting != true
         if shouldHide != hidesNativeSubtitles {
             guard mpv_set_property_string(client, "sub-visibility", shouldHide ? "no" : "yes") >= 0 else { return "" }
             hidesNativeSubtitles = shouldHide
@@ -521,8 +532,18 @@ final class MpvPlayer {
     }
 
     private func read(_ property: mpv_event_property) {
-        guard let name = property.name, let data = property.data else { return }
-        switch String(cString: name) {
+        guard let name = property.name else { return }
+        let key = String(cString: name)
+        if key == "current-tracks/sub/codec" {
+            primarySubtitleCodec = nil
+            if property.format == MPV_FORMAT_STRING,
+               let codec = property.data?.load(as: UnsafePointer<CChar>?.self) {
+                primarySubtitleCodec = String(cString: codec)
+            }
+            return
+        }
+        guard let data = property.data else { return }
+        switch key {
         case "pause": state.paused = data.load(as: Int32.self) != 0
         case "paused-for-cache": state.buffering = data.load(as: Int32.self) != 0
         case "eof-reached":
