@@ -77,9 +77,17 @@ class SubtitleSettingsDialogTest {
         val platform = currentPlatform()
         if (platform.isDesktop() || platform.isIos()) {
             val preserveAssLayout = onNodeWithTag("PreserveAssLayout")
+            val preserveAssEffects = onNodeWithTag("PreserveAssEffects")
+            preserveAssEffects.performScrollTo().assertIsOn().performClick().assertIsOff()
             preserveAssLayout.performScrollTo().assertIsOn().performClick().assertIsOff()
-            runOnIdle { assertFalse(style.preserveAssLayout) }
+            preserveAssEffects.performScrollTo().assertIsOff().performClick().assertIsOn()
+            runOnIdle {
+                assertFalse(style.preserveAssLayout)
+                assertEquals(true, style.preserveAssEffects)
+            }
         }
+        onNodeWithTag("SubtitleBold").performScrollTo().assertIsOff().performClick().assertIsOn()
+        runOnIdle { assertEquals(true, style.bold) }
         onNodeWithTag("ResetSubtitleSize").performClick()
         runOnIdle { assertEquals(SubtitleStyle.Default, style); assertEquals(0L, delay); assertEquals(1f, scale) }
     }

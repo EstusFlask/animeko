@@ -68,7 +68,7 @@ final class MpvPlayerBridge: NSObject, ISwiftMpvPlayer {
     func snapshot() -> MpvPlaybackSnapshot {
         let state = player.state
         let audio = state.tracks.filter { $0.type == "audio" }
-        let subtitles = state.tracks.filter { $0.type == "sub" }
+        let subtitles = state.tracks.filter { $0.type == "sub" && !player.isAuxiliarySubtitle($0.id) }
         return MpvPlaybackSnapshot(
             status: invalidURL ? MpvPlayer.Status.failed.rawValue : state.status.rawValue,
             playWhenReady: player.playWhenReady && !state.paused,
@@ -114,6 +114,9 @@ final class MpvPlayerBridge: NSObject, ISwiftMpvPlayer {
     func readSubtitleText(capture: Bool, preserveAssLayout: Bool) -> String {
         player.readSubtitleText(capture: capture, preserveAssLayout: preserveAssLayout)
     }
+    func assSubtitleSource(trackId: Int32) -> String? { player.assSubtitleSource(trackId) }
+    func assSubtitleStreamIndex(trackId: Int32) -> Int32 { player.assSubtitleStreamIndex(trackId) }
+    func setEditedAssSubtitle(script: String?, trackId: Int32) -> Bool { player.setEditedAssSubtitle(script, trackId: trackId) }
     func addSubtitle(uri: String) -> Bool { player.addSubtitle(uri) }
     func setPictureInPictureAutomatic(enabled: Bool) { player.setPictureInPictureAutomatic(enabled) }
     func enterPictureInPicture() { player.enterPictureInPicture() }

@@ -58,10 +58,13 @@ final class MpvPlayer {
     private var capturesNativeSubtitles = false
     private var preservesAssLayout = true
     private var primarySubtitleCodec: String?
+    private var stripsPrimaryAss = false
     private var subtitleFontScale: Float = 1
     private var subtitleDelay = 0.0
     private let pictureInPictureSubtitleTitle = UUID().uuidString
     private var pictureInPictureSubtitle: (file: URL, id: Int32)?
+    private let editedAssTitle = UUID().uuidString
+    private var editedAssSubtitle: Int32?
     private var applicationActive = true
     private var needsPausedFrameAfterBackground = false
     private var automaticallyEntersPictureInPicture = false
@@ -256,9 +259,11 @@ final class MpvPlayer {
         hidesNativeSubtitles = false
         capturesNativeSubtitles = false
         primarySubtitleCodec = nil
+        stripsPrimaryAss = false
         subtitleDelay = 0
         let subtitleFile = pictureInPictureSubtitle?.file
         pictureInPictureSubtitle = nil
+        editedAssSubtitle = nil
         needsPausedFrameAfterBackground = false
         pictureInPictureTransition?.cancel()
         pictureInPictureTransition = nil
@@ -314,11 +319,16 @@ final class MpvPlayer {
     }
 
     func selectAudio(_ id: Int32) { set("aid", id >= 0 ? String(id) : "no") }
-    func selectSubtitle(_ id: Int32) { set("sid", id >= 0 ? String(id) : "no") }
+    func selectSubtitle(_ id: Int32) {
+        if editedAssSubtitle != nil && id != primarySubtitleId() {
+            _ = setEditedAssSubtitle(nil, trackId: -1)
+        }
+        set("sid", id >= 0 ? String(id) : "no")
+    }
     func setSubtitleDelay(_ seconds: Double) {
         subtitleDelay = seconds
         set("sub-delay", String(seconds))
-        if pictureInPictureSubtitle != nil { set("secondary-sub-delay", String(seconds)) }
+        if pictureInPictureSubtitle != nil || editedAssSubtitle != nil { set("secondary-sub-delay", String(seconds)) }
     }
 
     func setSubtitleFontScale(_ scale: Float) {
@@ -339,8 +349,9 @@ final class MpvPlayer {
 
     func selectSubtitleForSampling(_ id: Int32) -> Bool {
         guard let client else { return false }
-        if pictureInPictureSubtitle != nil && sampleBufferOutput?.isPresenting == true { return false }
         if id == primarySubtitleId(), id >= 0 { return true }
+        if editedAssSubtitle != nil { return false }
+        if pictureInPictureSubtitle != nil && sampleBufferOutput?.isPresenting == true { return false }
         guard mpv_set_property_string(client, "secondary-sub-visibility", "no") >= 0 else { return false }
         return mpv_set_property_string(client, "secondary-sid", id >= 0 ? String(id) : "no") >= 0
     }
@@ -354,15 +365,62 @@ final class MpvPlayer {
         capturesNativeSubtitles = capture
         preservesAssLayout = preserveAssLayout
         guard let client else { return "" }
+        let stripAss = !preserveAssLayout && primarySubtitleCodec.map(Self.assSubtitleCodecs.contains) == true
+        if stripAss != stripsPrimaryAss {
+            stripsPrimaryAss = stripAss
+            set("sub-ass-override", stripAss ? "strip" : "scale")
+        }
         let canUseTextOverlay = primarySubtitleCodec.map {
             !Self.bitmapSubtitleCodecs.contains($0) && (!preserveAssLayout || !Self.assSubtitleCodecs.contains($0))
         } ?? false
-        let shouldHide = capture && canUseTextOverlay && sampleBufferOutput?.isPresenting != true
+        let readsText = (capture || stripAss) && canUseTextOverlay && sampleBufferOutput?.isPresenting != true
+        let shouldHide = editedAssSubtitle != nil || readsText
         if shouldHide != hidesNativeSubtitles {
             guard mpv_set_property_string(client, "sub-visibility", shouldHide ? "no" : "yes") >= 0 else { return "" }
             hidesNativeSubtitles = shouldHide
         }
-        return shouldHide ? stringProperty("sub-text", on: client) ?? "" : ""
+        return readsText && editedAssSubtitle == nil ? stringProperty("sub-text", on: client) ?? "" : ""
+    }
+
+    func isAuxiliarySubtitle(_ id: Int32) -> Bool {
+        id == editedAssSubtitle || id == pictureInPictureSubtitle?.id
+    }
+
+    func assSubtitleSource(_ trackId: Int32) -> String? {
+        guard let client, trackId >= 0, trackId == primarySubtitleId(),
+              let codec = stringProperty("current-tracks/sub/codec", on: client),
+              Self.assSubtitleCodecs.contains(codec) else { return nil }
+        return stringProperty("current-tracks/sub/external-filename", on: client) ?? stringProperty("path", on: client)
+    }
+
+    func assSubtitleStreamIndex(_ trackId: Int32) -> Int32 {
+        guard let client, trackId == primarySubtitleId(),
+              stringProperty("current-tracks/sub/external-filename", on: client) == nil,
+              let index = stringProperty("current-tracks/sub/ff-index", on: client) else { return -1 }
+        return Int32(index) ?? -1
+    }
+
+    func setEditedAssSubtitle(_ script: String?, trackId: Int32) -> Bool {
+        guard let client else { return false }
+        let previous = editedAssSubtitle
+        if let script {
+            guard trackId == primarySubtitleId(),
+                  command(["sub-add", "memory://" + script, "auto", editedAssTitle]) else { return false }
+            var root = mpv_node()
+            guard mpv_get_property(client, "track-list", MPV_FORMAT_NODE, &root) >= 0 else { return false }
+            defer { mpv_free_node_contents(&root) }
+            guard let next = tracks(from: root).last(where: {
+                $0.type == "sub" && $0.name == editedAssTitle && $0.id != previous
+            }) else { return false }
+            editedAssSubtitle = next.id
+        } else {
+            guard previous != nil else { return true }
+            editedAssSubtitle = nil
+        }
+        updatePictureInPictureSubtitle()
+        _ = readSubtitleText(capture: capturesNativeSubtitles, preserveAssLayout: preservesAssLayout)
+        if let previous { _ = command(["sub-remove", String(previous)]) }
+        return true
     }
 
     func addSubtitle(_ uri: String) -> Bool {
@@ -378,7 +436,10 @@ final class MpvPlayer {
             try? FileManager.default.removeItem(at: previous.file)
             pictureInPictureSubtitle = nil
         }
-        guard let contents, !contents.isEmpty else { return }
+        guard let contents, !contents.isEmpty else {
+            if editedAssSubtitle != nil { updatePictureInPictureSubtitle() }
+            return
+        }
         let ext = fileExtension.lowercased()
         let format = ["ass", "ssa", "srt", "vtt"].contains(ext) ? ext : "srt"
         let file = FileManager.default.temporaryDirectory
@@ -407,7 +468,16 @@ final class MpvPlayer {
     }
 
     private func updatePictureInPictureSubtitle() {
+        if let editedAssSubtitle {
+            set("secondary-sub-ass-override", "no")
+            set("secondary-sub-pos", "100")
+            set("secondary-sub-delay", String(subtitleDelay))
+            set("secondary-sid", String(editedAssSubtitle))
+            set("secondary-sub-visibility", "yes")
+            return
+        }
         guard let subtitle = pictureInPictureSubtitle else { return }
+        set("secondary-sub-ass-override", "strip")
         let presenting = sampleBufferOutput?.isPresenting == true
         // The inline UI owns layout for imported text. The video layer supplies it to AVKit during PiP.
         set("secondary-sid", presenting ? String(subtitle.id) : "no")
