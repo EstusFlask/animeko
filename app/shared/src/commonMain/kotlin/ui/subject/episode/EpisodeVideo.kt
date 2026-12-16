@@ -139,6 +139,7 @@ import me.him188.ani.app.ui.subject.episode.video.topbar.EpisodePlayerTitle
 import me.him188.ani.app.ui.watchtogether.LocalWatchTogetherPlayerController
 import me.him188.ani.app.videoplayer.subtitle.ExternalSubtitleController
 import me.him188.ani.app.videoplayer.subtitle.ExternalSubtitleOverlay
+import me.him188.ani.app.videoplayer.subtitle.ExternalSubtitlePresentation
 import me.him188.ani.app.videoplayer.subtitle.LocalSelectedExternalSubtitle
 import me.him188.ani.app.videoplayer.subtitle.LocalSubtitleAppearance
 import me.him188.ani.app.videoplayer.subtitle.LocalSubtitleDelayMillis
@@ -401,15 +402,17 @@ internal fun EpisodeVideoImpl(
                         LocalSubtitleDelayMillis provides (externalSubtitles?.offsetMillis?.collectAsState()?.value ?: 0L),
                         LocalSubtitleTextConversion provides subtitleTextConversion,
                     ) {
-                        VideoPlayer(
-                            playerState,
-                            Modifier
-                                .onSizeChanged {
-                                    videoEnhancement?.setViewportSize(it.width, it.height)
-                                }
-                                .matchParentSize(),
-                        )
-                        externalSubtitles?.let { ExternalSubtitleOverlay(it) }
+                        ExternalSubtitlePresentation {
+                            VideoPlayer(
+                                playerState,
+                                Modifier
+                                    .onSizeChanged {
+                                        videoEnhancement?.setViewportSize(it.width, it.height)
+                                    }
+                                    .matchParentSize(),
+                            )
+                            externalSubtitles?.let { ExternalSubtitleOverlay(it) }
+                        }
                     }
                 }
             },

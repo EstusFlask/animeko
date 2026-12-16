@@ -13,8 +13,12 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
+import me.him188.ani.app.data.models.preference.SubtitleStyle
 import me.him188.ani.app.data.models.preference.SubtitleTextConversion
 import me.him188.ani.app.domain.player.SubtitleTextConverter
+import me.him188.ani.app.videoplayer.subtitle.AssSubtitlePresentation
+import me.him188.ani.app.videoplayer.subtitle.MpvAssSource
+import me.him188.ani.app.videoplayer.subtitle.SubtitleAppearance
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import org.openani.mediamp.mpv.MPVHandle
 
@@ -114,6 +118,25 @@ class MpvSubtitleReaderTest {
                     assertContains(text, "臺詞")
                     assertFalse(handle.getPropertyBoolean("sub-visibility"))
                 }
+                assertTrue(handle.getPropertyBoolean("sub-visibility"))
+
+                val originalId = handle.getPropertyInt("sid")
+                val script = checkNotNull(MpvAssSource(caption.toString()).read())
+                val edited = AssSubtitlePresentation(
+                    SubtitleAppearance(style = SubtitleStyle(preserveAssEffects = false, bold = true, backgroundEnabled = true)),
+                    SubtitleTextConversion.SIMPLIFIED,
+                ).apply(script)
+                val renderer = MpvEditedAssTrack(handle)
+                try {
+                    renderer.update(edited)
+                    assertTrue(renderer.rendering)
+                    assertEquals(originalId, handle.getPropertyInt("sid"))
+                    assertFalse(handle.getPropertyBoolean("sub-visibility"))
+                    waitUntil { handle.getPropertyString("secondary-sub-text")?.contains("标\n题") == true }
+                } finally {
+                    renderer.update(null)
+                }
+                assertEquals(originalId, handle.getPropertyInt("sid"))
                 assertTrue(handle.getPropertyBoolean("sub-visibility"))
             }
         } finally {

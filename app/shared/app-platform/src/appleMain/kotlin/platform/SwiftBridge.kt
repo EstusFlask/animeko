@@ -44,6 +44,9 @@ interface ISwiftMpvPlayer : MpvPlayback {
     fun setSubtitleFontScale(scale: Float)
     /** 提供由应用字幕层绘制的对白。位图及保留排版的 ASS/SSA 由 mpv 渲染。 */
     fun readSubtitleText(capture: Boolean, preserveAssLayout: Boolean): String
+    fun assSubtitleSource(trackId: Int): String?
+    fun assSubtitleStreamIndex(trackId: Int): Int
+    fun setEditedAssSubtitle(script: String?, trackId: Int): Boolean
 }
 
 lateinit var SwiftBridge: ISwiftBridge // set from Swift
