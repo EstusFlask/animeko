@@ -56,6 +56,8 @@ final class MpvPlayer {
     private var aspect: Int32 = 0
     private var hidesNativeSubtitles = false
     private var capturesNativeSubtitles = false
+    private var preservesAssLayout = true
+    private var subtitleFontScale: Float = 1
     private var subtitleDelay = 0.0
     private let pictureInPictureSubtitleTitle = UUID().uuidString
     private var pictureInPictureSubtitle: (file: URL, id: Int32)?
@@ -69,6 +71,7 @@ final class MpvPlayer {
     var isInPictureInPicture: Bool { sampleBufferOutput?.isActive == true }
 
     private static let bitmapSubtitleCodecs: Set<String> = ["dvd_subtitle", "hdmv_pgs_subtitle", "dvb_subtitle", "xsub"]
+    private static let assSubtitleCodecs: Set<String> = ["ass", "ssa"]
     private static let pictureInPictureSubtitleScale = "1.65"
 
     init() {
@@ -134,6 +137,7 @@ final class MpvPlayer {
         try? audio.setActive(true)
         setVolume(volume, muted: muted)
         setAspectRatio(aspect)
+        applySubtitleFontScale()
         for property in ["pause", "paused-for-cache", "eof-reached"] {
             mpv_observe_property(handle, 0, property, MPV_FORMAT_FLAG)
         }
@@ -226,8 +230,8 @@ final class MpvPlayer {
     fileprivate func pictureInPicturePresentationChanged() {
         pictureInPictureTransition?.cancel()
         pictureInPictureTransition = nil
-        set("sub-scale", sampleBufferOutput?.isPresenting == true ? Self.pictureInPictureSubtitleScale : "1")
-        _ = readSubtitleText(capture: capturesNativeSubtitles)
+        applySubtitleFontScale()
+        _ = readSubtitleText(capture: capturesNativeSubtitles, preserveAssLayout: preservesAssLayout)
         updatePictureInPictureSubtitle()
         applyPauseState()
     }
@@ -305,6 +309,15 @@ final class MpvPlayer {
         if pictureInPictureSubtitle != nil { set("secondary-sub-delay", String(seconds)) }
     }
 
+    func setSubtitleFontScale(_ scale: Float) {
+        subtitleFontScale = scale
+        applySubtitleFontScale()
+    }
+
+    private func applySubtitleFontScale() {
+        set("sub-scale", sampleBufferOutput?.isPresenting == true ? Self.pictureInPictureSubtitleScale : String(subtitleFontScale))
+    }
+
     func primarySubtitleId() -> Int32 {
         guard let client else { return -1 }
         var id: Int64 = -1
@@ -325,12 +338,15 @@ final class MpvPlayer {
         return stringProperty(id == primarySubtitleId() ? "sub-text" : "secondary-sub-text", on: client) ?? ""
     }
 
-    func readSubtitleText(capture: Bool) -> String {
+    func readSubtitleText(capture: Bool, preserveAssLayout: Bool) -> String {
         capturesNativeSubtitles = capture
+        preservesAssLayout = preserveAssLayout
         guard let client else { return "" }
         let codec = capture ? stringProperty("current-tracks/sub/codec", on: client) : nil
-        let hasText = codec.map { !Self.bitmapSubtitleCodecs.contains($0) } ?? false
-        let shouldHide = hasText && sampleBufferOutput?.isPresenting != true
+        let canUseTextOverlay = codec.map {
+            !Self.bitmapSubtitleCodecs.contains($0) && (!preserveAssLayout || !Self.assSubtitleCodecs.contains($0))
+        } ?? false
+        let shouldHide = canUseTextOverlay && sampleBufferOutput?.isPresenting != true
         if shouldHide != hidesNativeSubtitles {
             guard mpv_set_property_string(client, "sub-visibility", shouldHide ? "no" : "yes") >= 0 else { return "" }
             hidesNativeSubtitles = shouldHide

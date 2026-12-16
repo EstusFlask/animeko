@@ -91,20 +91,24 @@ actual fun VideoPlayer(
         }
         val subtitleDelay = LocalSubtitleDelayMillis.current
         val selectedSubtitle by player.subtitleTracks!!.selected.collectAsState()
-        val capture = LocalSubtitleAppearance.current.requiresTextOverlay ||
+        val appearance = LocalSubtitleAppearance.current
+        val preserveAssLayout = appearance.style.preserveAssLayout
+        val fontScale = appearance.effectiveFontScale
+        val capture = appearance.requiresTextOverlay ||
                 LocalSubtitleTextConversion.current != SubtitleTextConversion.ORIGINAL
         var text by remember(native) { mutableStateOf("") }
         LaunchedEffect(native, subtitleDelay, selectedSubtitle) { native.setSubtitleDelay(subtitleDelay) }
-        LaunchedEffect(native, capture, selectedSubtitle) {
+        LaunchedEffect(native, fontScale) { native.setSubtitleFontScale(fontScale) }
+        LaunchedEffect(native, capture, selectedSubtitle, preserveAssLayout) {
             if (!capture || selectedSubtitle == null) return@LaunchedEffect
             try {
                 while (isActive) {
-                    text = native.readSubtitleText(capture = true)
+                    text = native.readSubtitleText(capture = true, preserveAssLayout = preserveAssLayout)
                     delay(50)
                 }
             } finally {
                 text = ""
-                native.readSubtitleText(capture = false)
+                native.readSubtitleText(capture = false, preserveAssLayout = preserveAssLayout)
             }
         }
         Box(modifier) {
