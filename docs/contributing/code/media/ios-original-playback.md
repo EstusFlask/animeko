@@ -11,6 +11,9 @@ UIKit 根据视频显示比例和当前视口缩放画面，暂停时也响应�
 
 Swift 桥接负责播放、跳转、速率、音轨和字幕。播放器等待原文件时间轴和起播位置就绪后自动续播，
 同一轮提交的多个跳转请求合并到最后的位置。恢复应用时保留当前文件、播放意图、位置及字幕轨道。
+mpv 原生字幕的默认回退字体为应用内附带的 Noto Sans CJK SC，供原始排版和画中画合成使用。
+ASS/SSA 仍使用脚本中的样式和可用的内嵌字体。字体来源为 [Noto CJK Sans 2.004](https://github.com/notofonts/noto-cjk/releases/tag/Sans2.004)，
+授权随应用打包在 `SubtitleFonts/OFL.txt`。
 
 Animeko 主程序静态链接 MPVKit 自带的 FFmpeg。`application.framework` 链接动态的
 `MediampFFmpegKit` 以支持 AVPlayer 转换，App 负责将其嵌入 IPA。发布检查验证这两个链接关系。

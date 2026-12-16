@@ -12,6 +12,7 @@ package me.him188.ani.app.videoplayer.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -39,13 +40,17 @@ import me.him188.ani.app.platform.SwiftBridge
 import me.him188.ani.app.videoplayer.player.AniAVKitMediampPlayer
 import me.him188.ani.app.videoplayer.player.AniIosMediampPlayer
 import me.him188.ani.app.videoplayer.player.AniMpvMediampPlayer
+import me.him188.ani.app.videoplayer.subtitle.AssSubtitlePresentation
+import me.him188.ani.app.videoplayer.subtitle.LocalNativeAssOverlay
 import me.him188.ani.app.videoplayer.subtitle.LocalSelectedExternalSubtitle
 import me.him188.ani.app.videoplayer.subtitle.LocalSubtitleAppearance
 import me.him188.ani.app.videoplayer.subtitle.LocalSubtitleDelayMillis
 import me.him188.ani.app.videoplayer.subtitle.LocalSubtitleSafeArea
 import me.him188.ani.app.videoplayer.subtitle.LocalSubtitleTextConversion
+import me.him188.ani.app.videoplayer.subtitle.MpvAssSource
 import me.him188.ani.app.videoplayer.subtitle.SubtitleTextOverlay
 import me.him188.ani.app.videoplayer.subtitle.rememberConvertedSubtitleText
+import me.him188.ani.app.videoplayer.subtitle.rememberEditedAss
 import org.openani.mediamp.MediampPlayer
 import org.openani.mediamp.features.AspectRatioMode
 import org.openani.mediamp.features.VideoAspectRatio
@@ -92,28 +97,48 @@ actual fun VideoPlayer(
         val subtitleDelay = LocalSubtitleDelayMillis.current
         val selectedSubtitle by player.subtitleTracks!!.selected.collectAsState()
         val appearance = LocalSubtitleAppearance.current
-        val preserveAssLayout = appearance.style.preserveAssLayout
+        val conversion = LocalSubtitleTextConversion.current
+        val presentation = AssSubtitlePresentation(appearance, conversion)
+        val trackId = selectedSubtitle?.id?.toIntOrNull() ?: -1
+        val source = remember(native, media, trackId, presentation.needsEditedScript) {
+            if (!presentation.needsEditedScript || trackId < 0) null
+            else native.assSubtitleSource(trackId)?.let { locator ->
+                MpvAssSource(locator, native.assSubtitleStreamIndex(trackId).takeIf { it >= 0 })
+            }
+        }
+        val editedAss = rememberEditedAss(media, source, presentation, importedSubtitle)
+        val nativeOverlay = LocalNativeAssOverlay.current
         val fontScale = appearance.effectiveFontScale
-        val capture = appearance.requiresTextOverlay ||
-                LocalSubtitleTextConversion.current != SubtitleTextConversion.ORIGINAL
+        val capture = appearance.requiresTextOverlay || conversion != SubtitleTextConversion.ORIGINAL
         var text by remember(native) { mutableStateOf("") }
         LaunchedEffect(native, subtitleDelay, selectedSubtitle) { native.setSubtitleDelay(subtitleDelay) }
         LaunchedEffect(native, fontScale) { native.setSubtitleFontScale(fontScale) }
-        LaunchedEffect(native, capture, selectedSubtitle, preserveAssLayout) {
-            if (!capture || selectedSubtitle == null) return@LaunchedEffect
+        DisposableEffect(native) {
+            onDispose {
+                nativeOverlay?.subtitle = null
+                native.setEditedAssSubtitle(null, -1)
+            }
+        }
+        LaunchedEffect(native, capture, selectedSubtitle, importedSubtitle, presentation.keepsScript, editedAss) {
+            val nativeEdited = native.setEditedAssSubtitle(editedAss, trackId)
+            nativeOverlay?.subtitle = importedSubtitle.takeIf { nativeEdited && editedAss != null }
+            if ((nativeEdited && editedAss != null) || (!capture && presentation.keepsScript) || selectedSubtitle == null) {
+                text = native.readSubtitleText(capture = false, preserveAssLayout = presentation.keepsScript)
+                return@LaunchedEffect
+            }
             try {
                 while (isActive) {
-                    text = native.readSubtitleText(capture = true, preserveAssLayout = preserveAssLayout)
+                    text = native.readSubtitleText(capture = capture, preserveAssLayout = presentation.keepsScript)
                     delay(50)
                 }
             } finally {
                 text = ""
-                native.readSubtitleText(capture = false, preserveAssLayout = preserveAssLayout)
+                native.readSubtitleText(capture = false, preserveAssLayout = presentation.keepsScript)
             }
         }
         Box(modifier) {
             UIKitView(factory = { native.view }, modifier = Modifier.fillMaxSize())
-            if (capture && selectedSubtitle != null) SubtitleTextOverlay(text)
+            if (selectedSubtitle != null) SubtitleTextOverlay(text)
         }
         return
     }
