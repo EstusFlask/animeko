@@ -81,14 +81,23 @@ private final class MpvSampleBufferProbe: UIViewController {
     }
 
     @objc private func open() {
-        guard let url = Bundle.main.url(forResource: "probe", withExtension: "mkv") else { return }
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let localVideo = documents.appendingPathComponent("source-video.mkv")
+        let localSubtitle = documents.appendingPathComponent("source-video.ass")
+        let usesLocalFixture = FileManager.default.fileExists(atPath: localVideo.path)
+        guard let url = usesLocalFixture ? localVideo : Bundle.main.url(forResource: "probe", withExtension: "mkv") else { return }
         samples = []
         player.open(url, headers: [:], playWhenReady: true)
         player.setVolume(0.06, muted: false)
         player.setPictureInPictureAutomatic(automatic)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             guard let self else { return }
-            if let track = self.player.state.tracks.first(where: { $0.type == "sub" }) {
+            if usesLocalFixture {
+                guard self.player.addSubtitle(localSubtitle.absoluteString) else {
+                    self.record("source-ass-failed")
+                    return
+                }
+            } else if let track = self.player.state.tracks.first(where: { $0.type == "sub" }) {
                 self.player.selectSubtitle(track.id)
             }
             self.record("opened")
