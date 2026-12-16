@@ -27,6 +27,8 @@ private final class MpvSampleBufferProbe: UIViewController {
     private var automatic = true
     private var lastPiP = false
     private var timer: Timer?
+    private var preservesAssLayout = true
+    private var lastSample = 0.0
     private var samples = [[String: Any]]()
 
     override func viewDidLoad() {
@@ -38,8 +40,8 @@ private final class MpvSampleBufferProbe: UIViewController {
         status.text = "Ready"
         let bar = UIStackView(arrangedSubviews: [
             button("Play MKV", #selector(open)),
-            button("Source SRT", #selector(useSourceSubtitle)),
-            button("Imported SRT", #selector(useImportedSubtitle)),
+            button("Preserve ASS", #selector(toggleAssLayout)),
+            button("PiP SRT", #selector(useImportedSubtitle)),
             button("Hide Subs", #selector(hideSubtitles)),
             button("1× / 2.5×", #selector(changeSpeed)),
             button("Start PiP", #selector(startPiP)),
@@ -66,7 +68,7 @@ private final class MpvSampleBufferProbe: UIViewController {
         NotificationCenter.default.addObserver(
             self, selector: #selector(didActivate), name: UIApplication.didBecomeActiveNotification, object: nil
         )
-        timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in self?.monitorPiP() }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in self?.monitorPlayback() }
     }
 
     deinit { timer?.invalidate() }
@@ -93,16 +95,15 @@ private final class MpvSampleBufferProbe: UIViewController {
         }
     }
 
-    @objc private func useSourceSubtitle() {
-        guard let url = Bundle.main.url(forResource: "probe", withExtension: "srt") else { return }
-        player.setPictureInPictureSubtitle(nil, fileExtension: "")
-        record(player.addSubtitle(url.absoluteString) ? "source-subtitle" : "source-subtitle-error")
-        _ = player.readSubtitleText(capture: true)
+    @objc private func toggleAssLayout() {
+        preservesAssLayout.toggle()
+        record(preservesAssLayout ? "preserve-ass" : "plain-text")
     }
 
     @objc private func useImportedSubtitle() {
         guard let url = Bundle.main.url(forResource: "probe", withExtension: "srt"),
               let contents = try? Data(contentsOf: url) else { return }
+        preservesAssLayout = false
         player.selectSubtitle(-1)
         player.setSubtitleDelay(0)
         player.setPictureInPictureSubtitle(contents, fileExtension: "srt")
@@ -155,7 +156,14 @@ private final class MpvSampleBufferProbe: UIViewController {
         record("foreground")
     }
 
-    private func monitorPiP() {
+    private func monitorPlayback() {
+        guard player.state.status == .ready else { return }
+        _ = player.readSubtitleText(capture: true, preserveAssLayout: preservesAssLayout)
+        let now = ProcessInfo.processInfo.systemUptime
+        if !player.state.paused, now - lastSample >= 1 {
+            lastSample = now
+            record("playing")
+        }
         let active = player.isInPictureInPicture
         guard active != lastPiP else { return }
         lastPiP = active
@@ -175,9 +183,10 @@ private final class MpvSampleBufferProbe: UIViewController {
         } else {
             readyForDisplay = layer?.status == .rendering
         }
-        status.text = event + (player.supportsPictureInPicture ? " · sample buffers" : " · Metal")
+        status.text = "\(Int(state.position)) s · \(state.droppedFrames) drops" + (preservesAssLayout ? " · ASS" : " · plain")
         samples.append([
             "event": event, "position": state.position, "rate": state.speed, "paused": state.paused,
+            "uptime": ProcessInfo.processInfo.systemUptime, "preservesAssLayout": preservesAssLayout,
             "width": state.width, "height": state.height, "droppedFrames": state.droppedFrames,
             "pictureInPictureSupported": player.supportsPictureInPicture,
             "pictureInPicturePossible": player.isPictureInPicturePossible, "pictureInPictureActive": player.isInPictureInPicture,

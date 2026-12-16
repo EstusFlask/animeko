@@ -16,9 +16,12 @@ targets:
         buildPhase: resources
       - path: probe.srt
         buildPhase: resources
+      - path: SubtitleFonts
+        type: folder
+        buildPhase: resources
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: org.animeko.mpv-pip-external-caption-probe
+        PRODUCT_BUNDLE_IDENTIFIER: org.animeko.mpv-cjk-subtitle-probe
         SWIFT_VERSION: '5.0'
         TARGETED_DEVICE_FAMILY: '1,2'
     dependencies:
@@ -27,6 +30,7 @@ targets:
     info:
       path: Info.plist
       properties:
+        CFBundleDisplayName: Animeko Subtitle Probe
         UILaunchScreen: {}
         UIBackgroundModes: [audio]
         UIApplicationSceneManifest:
