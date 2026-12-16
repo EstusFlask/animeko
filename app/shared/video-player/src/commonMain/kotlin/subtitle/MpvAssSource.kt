@@ -6,6 +6,7 @@
 
 package me.him188.ani.app.videoplayer.subtitle
 
+import io.ktor.client.plugins.BrowserUserAgent
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.Url
@@ -44,7 +45,7 @@ internal data class MpvAssSource(
             } else locator
             val bytes = when {
                 streamIndex != null -> exportAssStream(path, streamIndex)
-                isNetwork -> createDefaultHttpClient(bare = true).use { client ->
+                isNetwork -> createDefaultHttpClient(bare = true) { BrowserUserAgent() }.use { client ->
                     client.prepareGet(locator).execute { response ->
                         response.bodyAsChannel().readRemaining(maxAssBytes + 1).readByteArray()
                     }
