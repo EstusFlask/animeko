@@ -41,8 +41,9 @@ interface ISwiftMpvPlayer : MpvPlayback {
     fun enterPictureInPicture()
     fun exitPictureInPicture()
     fun setPictureInPictureSubtitle(contents: NSData?, fileExtension: String)
-    /** 提供所选文本轨道的对白。应用接管排版时隐藏 mpv 的文字层。 */
-    fun readSubtitleText(capture: Boolean): String
+    fun setSubtitleFontScale(scale: Float)
+    /** 提供由应用字幕层绘制的对白。位图及保留排版的 ASS/SSA 由 mpv 渲染。 */
+    fun readSubtitleText(capture: Boolean, preserveAssLayout: Boolean): String
 }
 
 lateinit var SwiftBridge: ISwiftBridge // set from Swift
