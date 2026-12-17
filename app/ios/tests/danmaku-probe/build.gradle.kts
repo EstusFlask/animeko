@@ -11,10 +11,7 @@ kotlin {
         }
     }
 
-    sourceSets.iosArm64Main {
-        kotlin.srcDir("src/iosMain/kotlin")
-        dependencies {
-            implementation("org.jetbrains.compose.foundation:foundation:1.13.0")
-        }
+    sourceSets.iosMain.dependencies {
+        implementation("org.jetbrains.compose.foundation:foundation:1.13.0")
     }
 }
