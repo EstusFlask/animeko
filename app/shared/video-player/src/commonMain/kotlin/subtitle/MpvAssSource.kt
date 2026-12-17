@@ -16,9 +16,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
+import kotlinx.io.Buffer
 import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.readByteArray
+import me.him188.ani.app.domain.media.resolver.exportMatroskaSubtitleAsAss
 import me.him188.ani.utils.io.SystemPaths
 import me.him188.ani.utils.io.absolutePath
 import me.him188.ani.utils.io.createTempDirectory
@@ -73,15 +75,22 @@ private fun readLocalAss(path: String): ByteArray =
 
 private suspend fun exportAssStream(path: String, index: Int): ByteArray? {
     val target = SystemPaths.createTempDirectory("ani-ass-")
-    val output = target.resolve("track.ass")
+    val output = target.resolve("track.mks")
     try {
         val result = FFmpegKit().execute(listOf(
             "-nostdin", "-loglevel", "quiet", "-protocol_whitelist", "file,http,https,tcp,tls",
             "-format_whitelist", "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2",
             "-rw_timeout", "8000000", "-copyts", "-start_at_zero", "-i", path,
-            "-map", "0:$index", "-c:s", "copy", "-fs", (maxAssBytes + 1).toString(), output.absolutePath,
+            "-map", "0:$index", "-c:s", "copy", "-f", "matroska", "-avoid_negative_ts", "disabled",
+            "-fs", (maxAssBytes + 1).toString(), output.absolutePath,
         ))
-        return if (result.isSuccess) readLocalAss(output.absolutePath) else null
+        if (!result.isSuccess) return null
+        val script = Buffer()
+        output.source().buffered().use { source ->
+            require(!source.request(maxAssBytes + 1))
+            exportMatroskaSubtitleAsAss(source, script)
+        }
+        return script.readByteArray()
     } finally {
         output.delete()
         target.delete()
