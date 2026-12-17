@@ -83,7 +83,8 @@ final class MpvPlayerBridge: NSObject, ISwiftMpvPlayer {
             audioTracks: audio.map { MpvTrack(id: $0.id, name: $0.name, language: $0.language) },
             subtitleTracks: subtitles.map { MpvTrack(id: $0.id, name: $0.name, language: $0.language) },
             selectedAudioTrack: audio.first(where: \.selected)?.id ?? -1,
-            selectedSubtitleTrack: player.primarySubtitleId(),
+            // Player polling runs on the main thread. A synchronous property read can wait for libmpv.
+            selectedSubtitleTrack: state.primarySubtitleId,
             supportsPictureInPicture: player.supportsPictureInPicture,
             isPictureInPicturePossible: player.isPictureInPicturePossible,
             isInPictureInPicture: player.isInPictureInPicture
