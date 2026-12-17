@@ -64,8 +64,10 @@ jobs:
             python3 -m pip install --target "$RUNNER_TEMP/ffmpeg-python" 'imageio-ffmpeg==0.6.0'
             ffmpeg_bin="$(PYTHONPATH="$RUNNER_TEMP/ffmpeg-python" python3 -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')"
           fi
-          "$ffmpeg_bin" -v error -f lavfi -i 'testsrc2=size=1920x1080:rate=24:duration=40' -i probe.ass \
-            -map 0:v -map 1:s -c:v libx264 -preset ultrafast -g 48 -crf 29 -c:s copy probe.mkv
+          "$ffmpeg_bin" -v error \
+            -f lavfi -i "color=c=0x20252a:size=1920x1080:rate=24:duration=40[bg];testsrc2=size=320x180:rate=24:duration=40[tile];[bg][tile]overlay=x='(W-w)*(0.5+0.4*sin(t))':y='(H-h)*(0.5+0.3*cos(t))'" \
+            -f lavfi -i 'sine=frequency=510:sample_rate=48000:duration=40' -i probe.ass \
+            -map 0:v -map 1:a -map 2:s -c:v libx264 -preset veryfast -g 48 -crf 29 -c:a aac -c:s copy probe.mkv
           "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate --spec probe.yml
       - name: Package the unsigned device probe
         working-directory: ${{ runner.temp }}/danmaku-probe
