@@ -1,0 +1,87 @@
+name: iPad danmaku device probe
+
+on:
+  push:
+    branches: [codex/ipad-danmaku-probe]
+    paths:
+      - '.github/workflows/ios-danmaku-device-probe.yml'
+      - 'app/ios/tests/danmaku-probe/**'
+      - 'app/ios/Animeko/MpvPlayer.swift'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  probe:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build the arm64 Compose overlay
+        run: ./gradlew -p app/ios/tests/danmaku-probe linkDebugFrameworkIosArm64 --console=plain
+      - name: Prepare the standalone project
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/danmaku-probe"
+          cd "$RUNNER_TEMP/danmaku-probe"
+          git clone --depth 1 --branch 1.0.0 https://github.com/mpvkit/MPVKit.git MPVKit
+          test "$(git -C MPVKit rev-parse HEAD)" = 288527dffbc6d3e63cce147fc7b520c64a791603
+          gh run download 49015410048 --repo "$GITHUB_REPOSITORY" --name mpv-041-sample-buffer-xcframework --dir MPVKit
+          printf '%s  %s\n' 68fe8b9a7604a9443158c69f0fb3d76ffbb716514d1780b0ae0159dfc29cdac2 MPVKit/Libmpv.xcframework.zip | shasum -a 256 -c
+          unzip -q MPVKit/Libmpv.xcframework.zip -d MPVKit
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          package = Path("MPVKit/Package.swift")
+          source, count = re.subn(
+              r'(name: "Libmpv",)\s+url: "[^"]+",\s+checksum: "[^"]+"',
+              r'\1\n            path: "Libmpv.xcframework"',
+              package.read_text(),
+          )
+          assert count == 1
+          package.write_text(source)
+          PY
+          curl --fail --location --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.48.0/xcodegen.zip \
+            -o "$RUNNER_TEMP/xcodegen.zip"
+          printf '%s  %s\n' 620c9f0dc10849f94728ab5df52d225ebab8187439dd6fee1925e59e80dff892 "$RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          probe_sources="$GITHUB_WORKSPACE/app/ios/tests/danmaku-probe"
+          cp "$probe_sources"/{DanmakuProbe.swift,probe.yml,probe.ass} "$GITHUB_WORKSPACE/app/ios/Animeko/MpvPlayer.swift" .
+          cp -R "$probe_sources/build/bin/iosArm64/debugFramework/DanmakuProbeUI.framework" .
+          if command -v ffmpeg >/dev/null; then
+            ffmpeg_bin="$(command -v ffmpeg)"
+          else
+            python3 -m pip install --target "$RUNNER_TEMP/ffmpeg-python" 'imageio-ffmpeg==0.6.0'
+            ffmpeg_bin="$(PYTHONPATH="$RUNNER_TEMP/ffmpeg-python" python3 -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')"
+          fi
+          "$ffmpeg_bin" -v error -f lavfi -i 'testsrc2=size=1920x1080:rate=24:duration=40' -i probe.ass \
+            -map 0:v -map 1:s -c:v libx264 -preset ultrafast -g 48 -crf 29 -c:s copy probe.mkv
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate --spec probe.yml
+      - name: Package the unsigned device probe
+        working-directory: ${{ runner.temp }}/danmaku-probe
+        run: |
+          set -euo pipefail
+          xcodebuild -project DanmakuProbe.xcodeproj -scheme DanmakuProbe \
+            -destination 'generic/platform=iOS' -derivedDataPath "$PWD/build" \
+            -clonedSourcePackagesDirPath "$PWD/packages" CODE_SIGNING_ALLOWED=NO build
+          app=build/Build/Products/Debug-iphoneos/DanmakuProbe.app
+          lipo -verify_arch arm64 "$app/DanmakuProbe"
+          test -s "$app/probe.mkv"
+          mkdir -p Payload
+          cp -R "$app" Payload/
+          zip -qr DanmakuProbe.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipad-danmaku-probe
+          path: ${{ runner.temp }}/danmaku-probe/DanmakuProbe.ipa
+          if-no-files-found: error

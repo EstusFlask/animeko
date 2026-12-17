@@ -1,0 +1,39 @@
+name: DanmakuProbe
+options:
+  deploymentTarget:
+    iOS: '16.0'
+packages:
+  MPVKit:
+    path: MPVKit
+targets:
+  DanmakuProbe:
+    type: application
+    platform: iOS
+    sources:
+      - MpvPlayer.swift
+      - DanmakuProbe.swift
+      - path: probe.mkv
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.animeko.danmaku-device-probe
+        CURRENT_PROJECT_VERSION: 1
+        SWIFT_VERSION: '5.0'
+        TARGETED_DEVICE_FAMILY: '2'
+    dependencies:
+      - framework: DanmakuProbeUI.framework
+        embed: false
+      - package: MPVKit
+        product: MPVKit
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Animeko Danmaku Probe
+        CADisableMinimumFrameDurationOnPhone: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).DanmakuProbeScene
