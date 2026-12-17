@@ -24,6 +24,14 @@
 3. **同步产品代码。** 将验证后的应用代码、必要依赖和测试集成到 `main`。需要构建 fork 时，将相关应用提交同步到 `codex/ci-cd`，并从该分支触发构建或发布。
 4. **交接远端构建。** 确认推送成功且 GitHub Actions 已触发对应构建后，提供运行链接并结束任务。用户负责查看构建结果，并在失败时反馈。只有用户明确要求跟进时，才等待构建完成或领取产物。
 
+## iPad 真机快速验证
+
+iPad 原生播放、字幕或画面合成问题能用少量组件复现时，先在专用验证分支做独立测试包，用真机结果决定是否启动完整 App 构建。
+
+1. **缩小构建范围。** 复用候选提交中的原生代码，保持受测渲染器和依赖版本一致。独立 Xcode target 只编译相关代码。涉及 Compose 时，用独立 Gradle 项目构建所需的 iOS arm64 framework。优先复用经过验证的 XCFramework 制品，记录制品来源并校验 SHA-256。可参考 [mpv 原生探针](https://github.com/EstusFlask/animeko/actions/runs/49753319805)和 [Compose 弹幕探针](https://github.com/EstusFlask/animeko/blob/codex/ipad-danmaku-probe/.github/workflows/ios-danmaku-device-probe.yml)。
+2. **在同一设备做对照。** 用短的合成或脱敏本地素材，固定设备、画面模式和片段，每轮只改一个变量。使用独立 bundle ID，经 LiveContainer 等已具备的测试安装方式导入。记录候选提交、探针构建、实际渲染路径和各组结果。录屏和截图按仓库的 UI 验证要求留存。
+3. **按探针覆盖范围判断结果。** 确认对照组能复现原问题后，再据此判断候选改动。探针无法复现时，继续验证正式 App 中的触发条件。涉及真实数据源、页面切换、播放生命周期或多个模块联动时，在完整 App 中补做对应的回归。
+
 ## 提交和推送前检查
 
 **提交前**执行 `git diff --cached --name-status`、`git diff --cached` 和 `git diff --cached --check`。确认暂存的每处改动属于同一任务，且空白检查通过。
