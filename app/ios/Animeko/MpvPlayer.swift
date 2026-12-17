@@ -33,6 +33,7 @@ final class MpvPlayer {
         var cacheSpeed: Int64 = -1
         var droppedFrames: Int64 = 0
         var tracks: [Track] = []
+        var primarySubtitleId: Int32 = -1
     }
 
     private struct Seek {
@@ -157,7 +158,7 @@ final class MpvPlayer {
         for property in ["time-pos", "duration", "speed", "video-out-params/aspect"] {
             mpv_observe_property(handle, 0, property, MPV_FORMAT_DOUBLE)
         }
-        for property in ["width", "height", "cache-speed", "frame-drop-count"] {
+        for property in ["width", "height", "cache-speed", "frame-drop-count", "current-tracks/sub/id"] {
             mpv_observe_property(handle, 0, property, MPV_FORMAT_INT64)
         }
         mpv_observe_property(handle, 0, "track-list", MPV_FORMAT_NODE)
@@ -604,6 +605,14 @@ final class MpvPlayer {
     private func read(_ property: mpv_event_property) {
         guard let name = property.name else { return }
         let key = String(cString: name)
+        if key == "current-tracks/sub/id" {
+            state.primarySubtitleId = if property.format == MPV_FORMAT_INT64, let data = property.data {
+                Int32(clamping: data.load(as: Int64.self))
+            } else {
+                -1
+            }
+            return
+        }
         if key == "current-tracks/sub/codec" {
             primarySubtitleCodec = nil
             if property.format == MPV_FORMAT_STRING,
